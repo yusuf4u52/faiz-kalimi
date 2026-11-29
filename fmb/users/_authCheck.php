@@ -98,9 +98,12 @@ $sql = db_query($link, "SELECT `role` FROM users WHERE `email` = ?", "s", [$_SES
 $request_path = strtok($_SERVER["REQUEST_URI"], '?');
 
 if ($row = mysqli_fetch_assoc($sql)) {
-    $_SESSION['role'] = $row['role'];
+    // A user may hold several roles, stored comma-separated (e.g. "admin,fmb_musaid").
+    $roles = array_values(array_filter(array_map('trim', explode(',', (string) $row['role']))));
+    $_SESSION['roles'] = $roles;
+    $_SESSION['role'] = $roles[0] ?? ''; // first (main) role, kept for older code
 
-    if ($row['role'] !== 'superadmin') {
+    if (!in_array('superadmin', $roles, true)) {
         // CRITICAL FIX: the `exit;` after these redirects was commented out
         // in the original file. header("Location: ...") only sends an HTTP
         // header — it does NOT stop PHP from continuing to execute and
@@ -111,7 +114,10 @@ if ($row = mysqli_fetch_assoc($sql)) {
         // content despite not being authorized to view it. This was a
         // real authorization bypass across every page that includes
         // _authCheck.php.
-        $allowedPaths = $rights[$row['role']] ?? [];
+        $allowedPaths = [];
+        foreach ($roles as $r) {
+            $allowedPaths = array_merge($allowedPaths, $rights[$r] ?? []);
+        }
         if (!in_array($request_path, $allowedPaths, true) && !in_array($request_path, $rights['any_user'], true) && !in_array($request_path, $rights['all'], true)) {
             header("Location: /fmb/users/index.php");
             exit;
