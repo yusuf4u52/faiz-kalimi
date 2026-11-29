@@ -133,7 +133,9 @@ function require_cron_or_admin_access(mysqli $link): void
     if (!empty($_SESSION['fromLogin']) && !empty($_SESSION['email'])) {
         $result = db_query($link, "SELECT role FROM users WHERE email = ?", "s", [$_SESSION['email']]);
         $row = mysqli_fetch_assoc($result);
-        if ($row && in_array($row['role'], ['admin', 'superadmin'], true)) {
+        // users.role can hold several roles ("admin,staff"), so compare per role, not the whole string.
+        $roles = array_map('trim', explode(',', (string) ($row['role'] ?? '')));
+        if ($row && array_intersect($roles, ['admin', 'superadmin'])) {
             return;
         }
     }
@@ -168,7 +170,6 @@ const THALISEARCH_ACCESS_EMAILS = [
     'yusuf4u52@gmail.com',
     'moizagasiyawala@gmail.com',
     'tinwalaabizer@gmail.com',
-    'saminabarnagarwala2812@gmail.com',
     'itsammara@gmail.com',
 ];
 
@@ -177,7 +178,6 @@ const SPECIAL_THALI_ACCESS_EMAILS = [
     'yusuf4u52@gmail.com',
     'tinwalaabizer@gmail.com',
     'moizagasiyawala@gmail.com',
-    'ahmedi.murtaza@gmail.com',
 ];
 
 const FOLLOW_UP_ACCESS_EMAILS = [
@@ -185,7 +185,6 @@ const FOLLOW_UP_ACCESS_EMAILS = [
     'yusuf4u52@gmail.com',
     'tinwalaabizer@gmail.com',
     'moizagasiyawala@gmail.com',
-    'ahmedi.murtaza@gmail.com',
 ];
 
 const MENU_MANAGEMENT_ACCESS_EMAILS = [
@@ -193,8 +192,6 @@ const MENU_MANAGEMENT_ACCESS_EMAILS = [
     'yusuf4u52@gmail.com',
     'tinwalaabizer@gmail.com',
     'moizagasiyawala@gmail.com',
-    'aliasgaraurangabadwala@gmail.com',
-    'taherdiwan@gmail.com',
 ];
 
 const ROTI_MANAGEMENT_ACCESS_EMAILS = [
@@ -202,11 +199,6 @@ const ROTI_MANAGEMENT_ACCESS_EMAILS = [
     'yusuf4u52@gmail.com',
     'tinwalaabizer@gmail.com',
     'moizagasiyawala@gmail.com',
-    'hussainbarnagarwala14@gmail.com',
-    'abbas.saifee5@gmail.com',
-    'saminabarnagarwala2812@gmail.com',
-    'gheewalamf@gmail.com',
-    'zahradhorajiwala0@gmail.com',
 ];
 
 const TRANSPORTER_MANAGEMENT_ACCESS_EMAILS = [
@@ -214,15 +206,13 @@ const TRANSPORTER_MANAGEMENT_ACCESS_EMAILS = [
     'yusuf4u52@gmail.com',
     'tinwalaabizer@gmail.com',
     'moizagasiyawala@gmail.com',
-    'taherhafiji@gmail.com',
-    'saminabarnagarwala2812@gmail.com',
     'itsammara@gmail.com',
 ];
 
 const EVENT_NOT_REGISTERED_VIEWER_EMAILS = [
     'mulla.moiz@gmail.com',
     'yusuf4u52@gmail.com',
-    'moizlife@gmail.com',
+    'moizagasiyawala@gmail.com',
 ];
 
 const DATA_IMPORT_EMAILS = [

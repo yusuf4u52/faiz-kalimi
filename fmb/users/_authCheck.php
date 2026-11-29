@@ -69,8 +69,15 @@ $rights = [
     ],
     "staff" => [
         "/fmb/users/thalisearch.php",
-        "/fmb/users/_payhoob.php",
-        "/fmb/users/rotipayment.php",
+        "/fmb/users/transporter/report.php",
+        "/fmb/users/roti/payment.php",
+    ],
+    "feedback_admin" => [
+        "/fmb/users/menu/feedback.php",
+    ],
+    // An entry ending in "/" opens the whole folder.
+    "roti_admin" => [
+        "/fmb/users/roti/",
     ],
     "all" => [
         "/fmb/users/index.php",
@@ -118,7 +125,15 @@ if ($row = mysqli_fetch_assoc($sql)) {
         foreach ($roles as $r) {
             $allowedPaths = array_merge($allowedPaths, $rights[$r] ?? []);
         }
-        if (!in_array($request_path, $allowedPaths, true) && !in_array($request_path, $rights['any_user'], true) && !in_array($request_path, $rights['all'], true)) {
+        $allowedHere = in_array($request_path, $allowedPaths, true);
+        foreach ($allowedPaths as $p) {
+            // Folder rules are matched on the server-resolved script path, never on the raw URL.
+            if (!$allowedHere && substr($p, -1) === '/' && !str_contains($request_path, '..')
+                && str_starts_with($_SERVER['SCRIPT_NAME'] ?? '', $p)) {
+                $allowedHere = true;
+            }
+        }
+        if (!$allowedHere && !in_array($request_path, $rights['any_user'], true) && !in_array($request_path, $rights['all'], true)) {
             header("Location: /fmb/users/index.php");
             exit;
         }

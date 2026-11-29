@@ -145,7 +145,7 @@ $users = db_query($link, "SELECT id, username, mobile, email, role FROM users OR
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
-                <button type="submit" name="save_user" value="1" class="btn btn-primary">Save</button>
+                <button type="submit" name="save_user" value="1" class="btn btn-light">Save</button>
             </div>
         </form>
     </div>

@@ -151,7 +151,9 @@ if ($curr_page !== 'events.php') {
                             </ul>
                         </li>
                     <?php } ?>
-                    <?php if (user_email_in(ROTI_MANAGEMENT_ACCESS_EMAILS)) { ?>
+                    <?php $navRoles = $_SESSION['roles'] ?? [];
+                    $navRoti = user_email_in(ROTI_MANAGEMENT_ACCESS_EMAILS) || in_array('roti_admin', $navRoles, true); ?>
+                    <?php if ($navRoti) { ?>
                         <li class="nav-item dropdown">
                             <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown" aria-expanded="false">Roti Management</a>
                             <ul class="dropdown-menu">
@@ -172,6 +174,16 @@ if ($curr_page !== 'events.php') {
                                 <li><a class="dropdown-item" href="/fmb/users/transporter/report.php">Report</a></li>
                             </ul>
                         </li>
+                    <?php } ?>
+                    <?php // Role-based links for staff / feedback_admin (skipped when an email list already shows them) ?>
+                    <?php if (in_array('staff', $navRoles, true) && !user_email_in(TRANSPORTER_MANAGEMENT_ACCESS_EMAILS)) { ?>
+                        <li class="nav-item"><a class="nav-link" href="/fmb/users/transporter/report.php">Transporter Report</a></li>
+                    <?php } ?>
+                    <?php if (in_array('staff', $navRoles, true) && !$navRoti) { ?>
+                        <li class="nav-item"><a class="nav-link" href="/fmb/users/roti/payment.php">Roti Payment</a></li>
+                    <?php } ?>
+                    <?php if (in_array('feedback_admin', $navRoles, true) && !user_email_in(MENU_MANAGEMENT_ACCESS_EMAILS)) { ?>
+                        <li class="nav-item"><a class="nav-link" href="/fmb/users/menu/feedback.php">Menu Feedback</a></li>
                     <?php } ?>
                     <?php if (user_email_in(BACKEND_ACCESS_EMAILS)) { ?>
                         <li class="nav-item"><a class="nav-link" href="/fmb/users/pendingactions.php">Pending Actions</a></li>
