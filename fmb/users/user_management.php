@@ -20,6 +20,28 @@ $count = static fn (string $sql, string $types, array $params): int =>
     (int) (mysqli_fetch_assoc(db_query($link, $sql, $types, $params))['n'] ?? 0);
 $message = null;
 
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['delete_user'])) {
+    try {
+        if (!hash_equals($_SESSION['csrf'], (string) ($_POST['csrf'] ?? ''))) {
+            throw new RuntimeException('Session expired. Please reload the page and try again.');
+        }
+        $id = (int) ($_POST['user_id'] ?? 0);
+        $old = mysqli_fetch_assoc(db_query($link, "SELECT email FROM users WHERE id = ?", "i", [$id]));
+        if (!$old) throw new RuntimeException('User not found.');
+        if (strcasecmp($old['email'], $_SESSION['email'] ?? '') === 0) throw new RuntimeException('You cannot delete your own account.');
+        if (($n = $count("SELECT COUNT(*) AS n FROM thalilist WHERE fmb_musaid = ?", "s", [(string) $id])) > 0) {
+            throw new RuntimeException("$n members are still assigned to this user as fmb_musaid. Reassign them first.");
+        }
+        if (($n = $count("SELECT COUNT(*) AS n FROM thalilist WHERE musaid = ?", "s", [$old['email']])) > 0) {
+            throw new RuntimeException("$n members are still assigned to this user as musaid. Reassign them first.");
+        }
+        db_query($link, "DELETE FROM users WHERE id = ?", "i", [$id]);
+        $message = ['success', 'User deleted.'];
+    } catch (Throwable $e) {
+        $message = ['danger', 'Could not delete: ' . $e->getMessage()];
+    }
+}
+
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['save_user'])) {
     try {
         if (!hash_equals($_SESSION['csrf'], (string) ($_POST['csrf'] ?? ''))) {
@@ -108,7 +130,12 @@ $users = db_query($link, "SELECT id, username, mobile, email, role FROM users OR
                                 <button type="button" class="btn btn-light btn-sm" data-user-modal data-bs-toggle="modal" data-bs-target="#user-modal"
                                     data-id="<?php echo (int) $u['id']; ?>" data-name="<?php echo e($u['username']); ?>"
                                     data-mobile="<?php echo e($u['mobile']); ?>" data-email="<?php echo e($u['email']); ?>"
-                                    data-roles="<?php echo e($u['role']); ?>">Edit</button>
+                                    data-roles="<?php echo e($u['role']); ?>"><i class="bi bi-pencil"></i></button>
+                                <form method="post" class="d-inline" onsubmit="return confirm('Delete this user? This cannot be undone.');">
+                                    <input type="hidden" name="csrf" value="<?php echo e($_SESSION['csrf']); ?>">
+                                    <input type="hidden" name="user_id" value="<?php echo (int) $u['id']; ?>">
+                                    <button type="submit" name="delete_user" value="1" class="btn btn-light btn-sm"><i class="bi bi-trash"></button>
+                                </form>
                             </td>
                         </tr>
                     <?php } ?>
