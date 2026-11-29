@@ -134,7 +134,7 @@ $users = db_query($link, "SELECT id, username, mobile, email, role FROM users OR
                                 <form method="post" class="d-inline" onsubmit="return confirm('Delete this user? This cannot be undone.');">
                                     <input type="hidden" name="csrf" value="<?php echo e($_SESSION['csrf']); ?>">
                                     <input type="hidden" name="user_id" value="<?php echo (int) $u['id']; ?>">
-                                    <button type="submit" name="delete_user" value="1" class="btn btn-light btn-sm"><i class="bi bi-trash"></button>
+                                    <button type="submit" name="delete_user" value="1" class="btn btn-light btn-sm"><i class="bi bi-trash"></i></button>
                                 </form>
                             </td>
                         </tr>
