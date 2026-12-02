@@ -53,6 +53,14 @@ try {
     }
     $day = date('l', strtotime($tomorrow_date));
 
+    // Once a day's report has gone out, later runs (extra cron attempts) do nothing.
+    // Add &force=1 to run it again on purpose.
+    $doneMarker = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'fmb-email2-done-' . $tomorrow_date . '.sent';
+    if (is_file($doneMarker) && ($_GET['force'] ?? '') !== '1') {
+        $displayMessage('Already completed for ' . $tomorrow_date . '. Add &force=1 to run it again.');
+        exit;
+    }
+
     // The Hijri date can come from an outside source, and a single hiccup used
     // to kill the whole run. Retry a few times; if it still fails, stop BEFORE
     // any database change is made (the failure alert at the bottom tells you).
@@ -371,6 +379,12 @@ try {
             // Retry transient SMTP failures before giving up.
             for ($attempt = 1; $attempt <= 3 && !$mailSent; $attempt++) {
                 $mailSent = sendEmail(DAILY_UPDATE_EMAILS, 'Start Stop update ' . $tomorrow_date, $msg, null, null, true);
+                // A rate limit does not clear in seconds: stop retrying now and let the
+                // next scheduled run try again (everything below is safe to repeat).
+                if (!$mailSent && preg_match('/rate\s*limit|\b451\b|4\.7\.1/i', (string) ($GLOBALS['lastSendEmailError'] ?? ''))) {
+                    error_log('[email2.php] Mail server rate limit hit; the next scheduled run will retry.');
+                    break;
+                }
                 if (!$mailSent && $attempt < 3) {
                     error_log('[email2.php] Daily update email attempt ' . $attempt . ' failed: ' . ($GLOBALS['lastSendEmailError'] ?? 'unknown'));
                     sleep(5);
@@ -381,6 +395,7 @@ try {
         if (!$hasChanges) {
             // Nothing to report is not a failure.
             $displayMessage('No start/stop changes for ' . $tomorrow_date . '; no update email needed.');
+            @touch($doneMarker);
         } elseif ($mailSent) {
             $displayMessage('Daily start/stop email sent successfully.');
 
@@ -451,6 +466,7 @@ try {
                 $in = build_in_clause($processed, 'i');
                 db_query($link, "UPDATE change_table SET processed = 1 WHERE id IN " . $in['sql'], $in['types'], $in['params']);
             }
+            @touch($doneMarker); // report fully done for this date
         } else {
             $displayMessage('Daily transporter update email failed: ' . ($GLOBALS['lastSendEmailError'] ?? 'Unknown email error'));
             echo $msg;
