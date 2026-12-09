@@ -185,6 +185,7 @@ const FOLLOW_UP_ACCESS_EMAILS = [
     'yusuf4u52@gmail.com',
     'tinwalaabizer@gmail.com',
     'moizagasiyawala@gmail.com',
+    'itsammara@gmail.com',
 ];
 
 const MENU_MANAGEMENT_ACCESS_EMAILS = [
