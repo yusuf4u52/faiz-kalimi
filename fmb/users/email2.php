@@ -352,7 +352,9 @@ try {
         $msg .= "<br><strong>Total Registered Thali: " . e((string) $total_registered_thali) . "</strong>";
 
         $mailSent = false;
+        $mailAttempted = false;
         if (!empty($processed) || !empty($request)) {
+            $mailAttempted = true;
             $mailSent = sendEmail(DAILY_UPDATE_EMAILS, 'Start Stop update ' . $tomorrow_date, $msg, null, null, true);
         }
 
@@ -426,6 +428,10 @@ try {
                 $in = build_in_clause($processed, 'i');
                 db_query($link, "UPDATE change_table SET processed = 1 WHERE id IN " . $in['sql'], $in['types'], $in['params']);
             }
+        } elseif (!$mailAttempted) {
+            // Nothing was sent because there are no unprocessed start/stop changes.
+            // This is not an SMTP failure (sendEmail() was never called).
+            $displayMessage('No new start/stop changes to report for ' . $tomorrow_date . '; transporter update email not sent.');
         } else {
             $displayMessage('Daily transporter update email failed: ' . ($GLOBALS['lastSendEmailError'] ?? 'Unknown email error'));
         }
