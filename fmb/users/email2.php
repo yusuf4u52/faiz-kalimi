@@ -1,8 +1,8 @@
 <?php
-require_once __DIR__ . '/connection.php';
-require_once __DIR__ . '/helpers.php';
-require_once __DIR__ . '/getHijriDate.php';
-require_once __DIR__ . '/_sendMail.php';
+include('connection.php');
+require_once('helpers.php');
+include('getHijriDate.php');
+require_once '_sendMail.php';
 //include('emailmenu.php');
 
 // This endpoint has no login of its own to check (it's meant to be hit by
@@ -43,60 +43,23 @@ if (!$debug && function_exists('fastcgi_finish_request')) {
 error_reporting(E_ALL);
 ini_set('display_errors', '0'); // don't leak DB/query details if this is ever hit over HTTP
 
+// Stop/start notification emails are queued here and only sent at the very end
+// of the script. Sending them in the middle (SMTP can take minutes for many
+// members) leaves the MySQL connection idle, and the host closes it
+// ("MySQL server has gone away") before the next DB query runs.
+$stopNotifications = [];
+$startNotifications = [];
+
 try {
     date_default_timezone_set('Asia/Kolkata');
     $today_date = date('Y-m-d');
-    $tomorrow_date = $_GET['stop_date'] ?? date('Y-m-d', strtotime('+ 1 day'));
-    $parsedDate = DateTime::createFromFormat('Y-m-d', (string) $tomorrow_date);
-    if (!$parsedDate || $parsedDate->format('Y-m-d') !== $tomorrow_date) {
-        throw new RuntimeException('Invalid stop_date; expected YYYY-MM-DD.');
-    }
+    $tomorrow_date = date('Y-m-d', strtotime('+ 1 day'));
     $day = date('l', strtotime($tomorrow_date));
-
-    // Once a day's report has gone out, later runs (extra cron attempts) do nothing.
-    // Add &force=1 to run it again on purpose.
-    $doneMarker = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'fmb-email2-done-' . $tomorrow_date . '.sent';
-    if (is_file($doneMarker) && ($_GET['force'] ?? '') !== '1') {
-        $displayMessage('Already completed for ' . $tomorrow_date . '. Add &force=1 to run it again.');
-        exit;
-    }
-
-    // The Hijri date can come from an outside source, and a single hiccup used
-    // to kill the whole run. Retry a few times; if it still fails, stop BEFORE
-    // any database change is made (the failure alert at the bottom tells you).
-    $hijridate = null;
-    for ($attempt = 1; $attempt <= 3; $attempt++) {
-        try {
-            $hijridate = getHijriDate($tomorrow_date);
-        } catch (Throwable $hijriError) {
-            error_log('[email2.php] getHijriDate attempt ' . $attempt . ' failed: ' . $hijriError->getMessage());
-            $hijridate = null;
-        }
-        if (!empty($hijridate)) {
-            break;
-        }
-        if ($attempt < 3) {
-            sleep(3);
-        }
-    }
-    if (empty($hijridate)) {
-        throw new RuntimeException('Could not get the Hijri date after 3 attempts.');
-    }
-
-    // A failed notification batch (SMTP hiccup) must never stop the daily
-    // report below from going out.
-    $sendBatchSafely = static function (array $batch, string $label): void {
-        try {
-            sendEmailBatch($batch);
-        } catch (Throwable $batchError) {
-            error_log('[email2.php] ' . $label . ' batch failed: ' . $batchError->getMessage());
-        }
-    };
+    $hijridate = getHijriDate($tomorrow_date);
 
     // --- Thalis stopping tomorrow ---
     $stop_thali = db_query($link, "SELECT DISTINCT `thali` FROM stop_thali WHERE `stop_date` = ?", "s", [$tomorrow_date]);
     if ($stop_thali->num_rows > 0) {
-        $stopNotifications = [];
         while ($stop = mysqli_fetch_assoc($stop_thali)) {
             try {
                 $start_list = db_query(
@@ -137,7 +100,7 @@ try {
                 error_log('[email2.php] Stop notification DB error: ' . $e->getMessage());
             }
         }
-        $sendBatchSafely($stopNotifications, 'Stop notification');
+        // Emails are sent at the end of the script (see bottom).
     }
 
     // --- Thalis stopped today with no stop scheduled for tomorrow => resume tomorrow ---
@@ -158,7 +121,6 @@ try {
         [$today_date, $tomorrow_date]
     );
     if ($chk_stop_thali->num_rows > 0) {
-        $startNotifications = [];
         while ($list = mysqli_fetch_assoc($chk_stop_thali)) {
             try {
                 db_query(
@@ -193,7 +155,7 @@ try {
                 error_log('[email2.php] Start notification DB error: ' . $e->getMessage());
             }
         }
-        $sendBatchSafely($startNotifications, 'Start notification');
+        // Emails are sent at the end of the script (see bottom).
     }
 
     // --- Daily change/thali-count report for tomorrow ---
@@ -373,30 +335,12 @@ try {
         $total_registered_thali = $pivot["total"]["total"] + $registeredNotActiveCount;
         $msg .= "<br><strong>Total Registered Thali: " . e((string) $total_registered_thali) . "</strong>";
 
-        $hasChanges = !empty($processed) || !empty($request);
         $mailSent = false;
-        if ($hasChanges) {
-            // Retry transient SMTP failures before giving up.
-            for ($attempt = 1; $attempt <= 3 && !$mailSent; $attempt++) {
-                $mailSent = sendEmail(DAILY_UPDATE_EMAILS, 'Start Stop update ' . $tomorrow_date, $msg, null, null, true);
-                // A rate limit does not clear in seconds: stop retrying now and let the
-                // next scheduled run try again (everything below is safe to repeat).
-                if (!$mailSent && preg_match('/rate\s*limit|\b451\b|4\.7\.1/i', (string) ($GLOBALS['lastSendEmailError'] ?? ''))) {
-                    error_log('[email2.php] Mail server rate limit hit; the next scheduled run will retry.');
-                    break;
-                }
-                if (!$mailSent && $attempt < 3) {
-                    error_log('[email2.php] Daily update email attempt ' . $attempt . ' failed: ' . ($GLOBALS['lastSendEmailError'] ?? 'unknown'));
-                    sleep(5);
-                }
-            }
+        if (!empty($processed) || !empty($request)) {
+            $mailSent = sendEmail(DAILY_UPDATE_EMAILS, 'Start Stop update ' . $tomorrow_date, $msg, null, null, true);
         }
 
-        if (!$hasChanges) {
-            // Nothing to report is not a failure.
-            $displayMessage('No start/stop changes for ' . $tomorrow_date . '; no update email needed.');
-            @touch($doneMarker);
-        } elseif ($mailSent) {
+        if ($mailSent) {
             $displayMessage('Daily start/stop email sent successfully.');
 
             foreach ($transporterDailyRows as $row) {
@@ -466,10 +410,8 @@ try {
                 $in = build_in_clause($processed, 'i');
                 db_query($link, "UPDATE change_table SET processed = 1 WHERE id IN " . $in['sql'], $in['types'], $in['params']);
             }
-            @touch($doneMarker); // report fully done for this date
         } else {
             $displayMessage('Daily transporter update email failed: ' . ($GLOBALS['lastSendEmailError'] ?? 'Unknown email error'));
-            echo $msg;
         }
 
             // Send the edited-menu and transporter-wise roti reports after the
@@ -494,33 +436,30 @@ try {
         }
     }
 } catch (Throwable $e) {
-    error_log('[email2.php] Processing failed: ' . $e);
-    if (!headers_sent()) {
-        http_response_code(500);
-    }
-    $displayMessage($debug
-        ? 'Error: ' . $e->getMessage()
-        : 'Processing failed. Check the PHP error log for details.');
+    $displayMessage('Error: ' . $e->getMessage());
     echo "An error occurred while processing the daily update.";
+}
 
-    // Tell the admins, so a failed run is noticed instead of discovered later.
-    try {
-        sendEmail(
-            SKIP_NOTICE_EMAILS,
-            'FMB daily update FAILED ' . date('Y-m-d H:i'),
-            'email2.php failed: ' . e($e->getMessage()) . '<br>Please check the PHP error log or run it manually.',
-            null,
-            null,
-            true
-        );
-    } catch (Throwable $alertError) {
-        error_log('[email2.php] Could not send failure alert: ' . $alertError->getMessage());
+// All DB work is finished, so the slow SMTP sending can no longer cause a
+// dropped MySQL connection. Members were already updated above, so send even
+// if the report section threw an error.
+// sendEmailBatch() returns a per-message results array in the current
+// _sendMail.php (an int in older versions); this counts successes for either.
+$countSentEmails = static function ($result): int {
+    if (is_array($result)) {
+        return count(array_filter($result, static function ($r) {
+            return !empty($r['ok']);
+        }));
     }
-
-    // Non-zero exit code so the host's cron reports the failure.
-    if (PHP_SAPI === 'cli') {
-        exit(1);
-    }
+    return (int) $result;
+};
+if (!empty($stopNotifications)) {
+    $sentStop = $countSentEmails(sendEmailBatch($stopNotifications));
+    error_log('[email2.php] Stop notifications sent: ' . $sentStop . '/' . count($stopNotifications));
+}
+if (!empty($startNotifications)) {
+    $sentStart = $countSentEmails(sendEmailBatch($startNotifications));
+    error_log('[email2.php] Start notifications sent: ' . $sentStart . '/' . count($startNotifications));
 }
 
 // Keep the database backup independent from the daily start/stop workflow.
