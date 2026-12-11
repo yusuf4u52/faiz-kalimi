@@ -248,6 +248,12 @@ try {
             $pivot["total"][$row['Transporter']] = (int) $row['minicount'] + (int) $row['smallcount'] + (int) $row['mediumcount']
                 + (int) $row['largecount'] + (int) $row['nullcount'] + (int) $row['fridaycount'] + (int) $row['barnamajcount']
                 + ($hasRoti ? (int) $row['roticount'] : 0);
+            // Roti-size members only get a thali on days when the menu has roti,
+            // so on a non-roti day they must not be part of the saved count either.
+            if (!$hasRoti) {
+                $row['tcount'] = (int) $row['tcount'] - (int) $row['roticount'];
+                $row['roticount'] = 0;
+            }
             $transporterDailyRows[] = $row;
         }
         $transporters["total"] = 1;
@@ -269,6 +275,15 @@ try {
         );
 
         $result = mysqli_fetch_row($totalcountonsize);
+        // Keep the unadjusted active count for "Total Registered Thali" below.
+        $activeTotalAll = (int) $result[0];
+        // COUNT(*) always included roti-size members, even when the menu has no
+        // roti (roti row hidden and per-transporter totals already excluding
+        // them). Make the grand total follow the same rule as the columns.
+        if (!$hasRoti) {
+            $result[0] = (int) $result[0] - (int) $result[6];
+            $result[6] = 0;
+        }
         $pivot["large"]["total"] = $result[1];
         $pivot["medium"]["total"] = $result[2];
         $pivot["small"]["total"] = $result[3];
@@ -332,7 +347,8 @@ try {
             "SELECT COUNT(*) AS cnt FROM thalilist WHERE Active = 0 AND (Transporter <> '' OR Transporter IS NOT NULL)"
         );
         $registeredNotActiveCount = (int) (mysqli_fetch_assoc($registered_but_not_active)['cnt'] ?? 0);
-        $total_registered_thali = $pivot["total"]["total"] + $registeredNotActiveCount;
+        // Registered = every active member (roti-size included, whatever the menu) + inactive ones.
+        $total_registered_thali = $activeTotalAll + $registeredNotActiveCount;
         $msg .= "<br><strong>Total Registered Thali: " . e((string) $total_registered_thali) . "</strong>";
 
         $mailSent = false;
