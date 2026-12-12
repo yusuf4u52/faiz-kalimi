@@ -182,7 +182,7 @@ const SPECIAL_THALI_ACCESS_EMAILS = [
 
 const FOLLOW_UP_ACCESS_EMAILS = [
     'mulla.moiz@gmail.com',
-    'yusuf4u52@gmail.com',
+    'yusuf4u52@gmail.com',  
     'tinwalaabizer@gmail.com',
     'moizagasiyawala@gmail.com',
     'itsammara@gmail.com',
