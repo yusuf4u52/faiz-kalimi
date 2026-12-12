@@ -43,6 +43,36 @@ if (!$debug && function_exists('fastcgi_finish_request')) {
 error_reporting(E_ALL);
 ini_set('display_errors', '0'); // don't leak DB/query details if this is ever hit over HTTP
 
+// Members whose total outstanding is at or below this amount (in rupees) get no
+// dues block. Same threshold the pending-hoob reminder reports use (> 5).
+const EMAIL2_DUES_MIN_AMOUNT = 5;
+
+/**
+ * Dues block appended to the stop/start notification emails: just the member's
+ * total outstanding amount, the bank/QR image and a Pay Now button (same image
+ * and UPI link as the pending-hoob reminder in email-queue.php). Returns '' when
+ * nothing meaningful is outstanding, so those members' emails stay unchanged.
+ */
+function build_dues_block(float $totalPending, string $sabeelNumber): string
+{
+    if ($totalPending <= EMAIL2_DUES_MIN_AMOUNT) {
+        return '';
+    }
+
+    $amount = number_format($totalPending);
+    $sabeel = e($sabeelNumber);
+
+    return "<br><br>
+        <div style=\"border-top:1px solid #ddd;padding-top:16px;max-width:640px\">
+            <p><strong>Outstanding FMB Hoob</strong></p>
+            <p>Aapna ghare <strong>Faiz ul Mawaid il Burhaniyah</strong> ni barakat pohchi rahi che.</p>
+            <p>Aapni FMB ni total outstanding hoob <strong>&#8377; {$amount}</strong> baki che. Aap si adab sathe iltemaas che ke aa hoob ada kari apyeah ane hamne FMB khidmat team ne yaari aapiye.</p>
+            <p style=\"text-align:center;margin:16px 0 12px\"><img src=\"https://kalimijamaatpoona.org/fmb/assets/img/fmb-account.avif\" alt=\"FMB payment details\" width=\"900\" style=\"display:block;width:100%;max-width:900px;height:auto;margin:0 auto\"></p>
+            <p style=\"text-align:center;margin:12px 0 20px\"><a href=\"upi://pay?pa=dbjt-fmb-kalimi@ybl&amp;pn=D%20B%20J%20T%20TRUST%20K%20M%20POONA%20-%20FMB&amp;cu=INR\" style=\"display:inline-block;background:#198754;color:#fff;padding:12px 28px;text-decoration:none;border-radius:4px;font-weight:bold\">Pay Now</a></p>
+            <p>Payment kara pachi screenshot <a href=\"https://wa.me/917499860950\"><strong>+91 74998 60950</strong></a> par aapna Sabeel Number <strong>{$sabeel}</strong> saathe mokli apyeah.</p>
+        </div>";
+}
+
 // Stop/start notification emails are queued here and only sent at the very end
 // of the script. Sending them in the middle (SMTP can take minutes for many
 // members) leaves the MySQL connection idle, and the host closes it
@@ -64,7 +94,7 @@ try {
             try {
                 $start_list = db_query(
                     $link,
-                    "SELECT `id`, `Thali`, `NAME`, `Email_ID` FROM thalilist WHERE `id` = ? AND `Active` = 1 LIMIT 1",
+                    "SELECT `id`, `Thali`, `NAME`, `Email_ID`, (`Previous_Due` + `yearly_hub` - `Paid`) AS Total_Pending FROM thalilist WHERE `id` = ? AND `Active` = 1 LIMIT 1",
                     "s",
                     [$stop['thali']]
                 );
@@ -93,7 +123,7 @@ try {
                     $stopNotifications[] = [
                         'to' => [$list['Email_ID']],
                         'subject' => 'Thali Stop Notification',
-                        'body' => "Salaam " . e($list['NAME']) . ",<br><br>Your thali has been stopped from tomorrow till the date you selected in the FMB Website.<br><br> Note: If your thali is stopped by mistake, please whatsapp us on <a href='https://wa.me/919826932974' target='_blank'>+91 98269 32974</a><br><br>Thank you,<br>Kalimi Mohalla",
+                        'body' => "Salaam " . e($list['NAME']) . ",<br><br>Your thali has been stopped from tomorrow till the date you selected in the FMB Website.<br><br> Note: If your thali is stopped by mistake, please whatsapp us on <a href='https://wa.me/919826932974' target='_blank'>+91 98269 32974</a>" . build_dues_block((float) ($list['Total_Pending'] ?? 0), (string) $list['Thali']) . "<br><br>Shukran,<br>Faizul Mawaidil Burhaniyah",
                     ];
                 }
             } catch (Throwable $e) {
@@ -108,7 +138,7 @@ try {
     // stop_thali row, so they are deliberately excluded from this process.
     $chk_stop_thali = db_query(
         $link,
-        "SELECT t.`id`, t.`Thali`, t.`NAME`, t.`Email_ID`
+        "SELECT t.`id`, t.`Thali`, t.`NAME`, t.`Email_ID`, (t.`Previous_Due` + t.`yearly_hub` - t.`Paid`) AS Total_Pending
          FROM thalilist t
          INNER JOIN stop_thali stopped_today
              ON stopped_today.`thali` = t.`id` AND stopped_today.`stop_date` = ?
@@ -149,7 +179,7 @@ try {
                 $startNotifications[] = [
                     'to' => [$list['Email_ID']],
                     'subject' => 'Thali Start Notification',
-                    'body' => "Salaam " . e($list['NAME']) . ",<br><br>Your thali has been started from tomorrow.<br><br>Note: If your thali is started by mistake or you wish to extend the period, please whatsapp us on <a href='https://wa.me/919826932974' target='_blank'>+91 98269 32974</a><br><br>Thank you,<br>Kalimi Mohalla",
+                    'body' => "Salaam " . e($list['NAME']) . ",<br><br>Your thali has been started from tomorrow.<br><br>Note: If your thali is started by mistake or you wish to extend the period, please whatsapp us on <a href='https://wa.me/919826932974' target='_blank'>+91 98269 32974</a>" . build_dues_block((float) ($list['Total_Pending'] ?? 0), (string) $list['Thali']) . "<br><br>Shukran,<br>Faizul Mawaidil Burhaniyah",
                 ];
             } catch (Throwable $e) {
                 error_log('[email2.php] Start notification DB error: ' . $e->getMessage());
