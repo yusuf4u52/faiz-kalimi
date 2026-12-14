@@ -123,7 +123,7 @@ try {
                     $stopNotifications[] = [
                         'to' => [$list['Email_ID']],
                         'subject' => 'Thali Stop Notification',
-                        'body' => "Salaam " . e($list['NAME']) . ",<br><br>Your thali has been stopped from tomorrow till the date you selected in the FMB Website.<br><br> Note: If your thali is stopped by mistake, please whatsapp us on <a href='https://wa.me/919826932974' target='_blank'>+91 98269 32974</a>" . build_dues_block((float) ($list['Total_Pending'] ?? 0), (string) $list['Thali']) . "<br><br>Shukran,<br>Faizul Mawaidil Burhaniyah",
+                        'body' => "Salaam " . e($list['NAME']) . ",<br><br>Your thali has been stopped from tomorrow till the date you selected in the FMB Website.<br><br> Note: If your thali is stopped by mistake, please whatsapp us on <a href='https://wa.me/919826932974' target='_blank'>+91 98269 32974</a>" . build_dues_block((float) ($list['Total_Pending'] ?? 0), (string) $list['Thali']) . "<br><br>Shukran,<br>FMb Khidmat Team (Kalimi Mohalla)",
                     ];
                 }
             } catch (Throwable $e) {
@@ -179,7 +179,7 @@ try {
                 $startNotifications[] = [
                     'to' => [$list['Email_ID']],
                     'subject' => 'Thali Start Notification',
-                    'body' => "Salaam " . e($list['NAME']) . ",<br><br>Your thali has been started from tomorrow.<br><br>Note: If your thali is started by mistake or you wish to extend the period, please whatsapp us on <a href='https://wa.me/919826932974' target='_blank'>+91 98269 32974</a>" . build_dues_block((float) ($list['Total_Pending'] ?? 0), (string) $list['Thali']) . "<br><br>Shukran,<br>Faizul Mawaidil Burhaniyah",
+                    'body' => "Salaam " . e($list['NAME']) . ",<br><br>Your thali has been started from tomorrow.<br><br>Note: If your thali is started by mistake or you wish to extend the period, please whatsapp us on <a href='https://wa.me/919826932974' target='_blank'>+91 98269 32974</a>" . build_dues_block((float) ($list['Total_Pending'] ?? 0), (string) $list['Thali']) . "<br><br>Shukran,<br>FMb Khidmat Team (Kalimi Mohalla)",
                 ];
             } catch (Throwable $e) {
                 error_log('[email2.php] Start notification DB error: ' . $e->getMessage());

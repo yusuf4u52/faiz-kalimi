@@ -4,11 +4,51 @@ include('../navbar.php');
 require_once('../helpers.php');
 
 // Any user in the users table may open this page; they see only the members assigned to their own user id.
-$me = mysqli_fetch_assoc(db_query($link, "SELECT id FROM users WHERE email = ? LIMIT 1", "s", [$_SESSION['email'] ?? '']));
+$me = mysqli_fetch_assoc(db_query($link, "SELECT * FROM users WHERE email = ? LIMIT 1", "s", [$_SESSION['email'] ?? '']));
 if (!$me) {
     echo '<div class="alert alert-danger">You do not have access to this page.</div>';
     include('../footer.php');
     exit;
+}
+
+// The musaid's own name, used as the sender in the WhatsApp message. The name
+// column of the users table is not known here, so try the usual candidates.
+$musaidName = '';
+foreach (['name', 'Name', 'NAME', 'full_name', 'fullname', 'username'] as $nameColumn) {
+    if (!empty($me[$nameColumn])) {
+        $musaidName = trim((string) $me[$nameColumn]);
+        break;
+    }
+}
+
+// A WhatsApp link can only carry text, so the bank/QR image and the Pay Now
+// button of the email become two links. The image is the same file email2.php
+// uses. pay.php (upload it to the fmb root, next to the assets folder) is a small
+// public https page with that image and the Pay Now button, because WhatsApp
+// does not make upi:// links tappable.
+const MUSAID_WA_BANK_IMAGE_URL = 'https://kalimijamaatpoona.org/fmb/assets/img/fmb-account.avif';
+const MUSAID_WA_PAY_URL = 'https://kalimijamaatpoona.org/fmb/pay.php';
+
+/**
+ * Plain-text WhatsApp version of the outstanding-dues message that email2.php
+ * puts in the stop/start emails: same wording and same order (heading, amount,
+ * bank details/QR, Pay Now, receipt note).
+ */
+function build_musaid_whatsapp_message(string $memberName, string $musaidName, float $totalPending, string $sabeelNumber): string
+{
+    $intro = $musaidName !== ''
+        ? "Me {$musaidName} aapno FMB no Musaid chu."
+        : 'Me aapno FMB no Musaid chu.';
+
+    return "Salaam {$memberName},\n\n"
+        . $intro . "\n\n"
+        . "*Outstanding FMB Hoob*\n\n"
+        . "Aapni FMB ni total outstanding hoob *₹ " . number_format($totalPending) . "* baki che. "
+        . "Aap si adab sathe iltemaas che ke aa hoob ada kari apyeah ane hamne FMB khidmat team ne yaari aapiye.\n\n"
+        . "Bank details ane QR code:\n" . MUSAID_WA_BANK_IMAGE_URL . "\n\n"
+        . "Pay Now:\n" . MUSAID_WA_PAY_URL . "\n\n"
+        . "Payment kara pachi screenshot ya receipt +91 74998 60950 par aapna Sabeel Number *{$sabeelNumber}* saathe mokli aapso.\n\n"
+        . "Shukran,\nFMb Khidmat Team (Kalimi Mohalla)";
 }
 
 // Members assigned to THIS musaid (thalilist.fmb_musaid = users.id) who still have a pending amount.
@@ -52,7 +92,8 @@ $headings = ['#', 'Sabeel No', 'Thali No', 'Contact', 'Whatsapp', 'ITS No', 'Nam
                                         <td><?php echo e($v['Thali']); ?></td>
                                         <td><?php echo e($v['tiffinno']); ?></td>
                                         <td><a href="tel:<?php echo e($v['CONTACT']); ?>"><?php echo e($v['CONTACT']); ?></a></td>
-                                        <td><a href="https://wa.me/91<?php echo e($v['WhatsApp']); ?>" target="_blank"><?php echo e($v['WhatsApp']); ?></a></td>
+                                        <?php $waText = build_musaid_whatsapp_message((string) $v['NAME'], $musaidName, (float) $v['Total_Pending'], (string) $v['Thali']); ?>
+                                        <td><a href="https://wa.me/91<?php echo e($v['WhatsApp']); ?>?text=<?php echo e(rawurlencode($waText)); ?>" target="_blank"><?php echo e($v['WhatsApp']); ?></a></td>
                                         <td><?php echo e($v['ITS_No']); ?></td>
                                         <td><?php echo e($v['NAME']); ?></td>
                                         <td><?php echo e((string) $v['previous_hub']); ?></td>
