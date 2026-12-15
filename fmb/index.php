@@ -120,8 +120,15 @@ requests, else we generate an authentication URL.
 if (isset($_SESSION['access_token']) && $_SESSION['access_token']) {
 	$client->setAccessToken($_SESSION['access_token']);
 	if ($client->isAccessTokenExpired()) {
+		// clear_login_session() wipes the whole session, including the page the
+		// user was trying to reach, so carry it through the redirect in the URL.
+		$pendingNext = $_SESSION['post_login_redirect'] ?? null;
 		clear_login_session();
-		header('Location: ' . $redirect_uri . '?status=' . rawurlencode('Session expired. Please login again.'));
+		$expiredUrl = $redirect_uri . '?status=' . rawurlencode('Session expired. Please login again.');
+		if ($pendingNext !== null) {
+			$expiredUrl .= '&next=' . rawurlencode($pendingNext);
+		}
+		header('Location: ' . $expiredUrl);
 		exit;
 	}
 } else {

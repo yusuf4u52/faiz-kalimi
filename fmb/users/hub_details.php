@@ -17,7 +17,7 @@ if (!empty($values['yearly_hub'])) {
 			<img class="img-fluid mx-auto d-block mb-3" src="/fmb/assets/img/fmb-account.avif" alt="Faiz ul Mawaidil Burhaniyah (Kalimi Mohalla) Acoount" width="900" height="548" />
 			<h5 class="mb-3 text-center">Your total outstanding amount is</h5>
 			<h1 class="mb-3 text-center" style="color:#198754;"><i class="bi bi-currency-rupee"></i><?php echo e((string) ($values['Total_Pending'] ?? 0)); ?></h1>
-			<a class="btn btn-light btn-lg mb-3" href="upi://pay?pa=dbjt-fmb-kalimi@ybl&pn=D B J T TRUST K M POONA - FMB&cu=INR" id="__UPI_BUTTON__">Pay</a>
+			<a class="btn btn-light btn-lg mb-3" href="upi://pay?pa=dawoodibohrajamattru.62428145@hdfcbank&pn=D B J T TRUST K M POONA - FMB&cu=INR" id="__UPI_BUTTON__">Pay</a>
 		</div>
 		<h6 class="mb-3">The niyaaz amount will be payable throughout the year on the following miqaats. If possible
 			do contribute the whole amount in Lailatul Qadr</h6>

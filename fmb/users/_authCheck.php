@@ -7,7 +7,16 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 
 if (!isset($_SESSION['fromLogin'])) {
-    header("Location: /fmb/index.php");
+    // Not logged in: send the user to the login page, but remember which page
+    // they were trying to open (?next=) so index.php can bring them back to it
+    // after Google login. Only plain GET page views are remembered — replaying
+    // a POST action (stop/start thali, form saves, ...) as a GET makes no sense.
+    // index.php validates ?next= again (same-site path only) before using it.
+    $loginUrl = "/fmb/index.php";
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && !empty($_SERVER['REQUEST_URI'])) {
+        $loginUrl .= '?next=' . rawurlencode($_SERVER['REQUEST_URI']);
+    }
+    header("Location: " . $loginUrl);
     exit;
 }
 

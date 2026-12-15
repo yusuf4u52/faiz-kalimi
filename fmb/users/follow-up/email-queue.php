@@ -180,9 +180,9 @@ function buildReminderEmail(array $member): string
             <p>Aap si adab sathe iltemaas che ke aap aapni pending FMB ni hoob ada kari ne aa khidmat ma ane <strong>Burhanuddin Maula (RA)</strong> na faiz ma shamil thaiye ane <strong>Mufaddal Maula (T.U.S)</strong> ni khushi haasil kariye. Aapna waqt pe hoob ada kerva si <strong>Faiz</strong> ane aa khidmat nu nizam barabar chaltu rahe che.</p>
             <p>Payment kara pachi screenshot ya receipt <a href=\"https://wa.me/917499860950\"><strong>+91 74998 60950</strong></a> par aapna Sabeel Number <strong>{$sabeelNumber}</strong> saathe mokli aapso, taake hame aapna records update kari shakay.</p>
             <p><strong>Note:</strong> Agar aap aa hoob pehla thi ada kari chuka ho, to payment ni receipt ya transfer nu screenshot hamne mokli aapso, taake hame records update kari shakay.</p>
-            <p>Was Salaam,<br><strong>FMB Khidmat Team</strong></p>
+            <p>Shukran,<br><strong>FMB Khidmat Team (Kalimi Mohalla)</strong></p>
             <p style=\"text-align:center;margin:24px 0 12px\"><img src=\"https://kalimijamaatpoona.org/fmb/assets/img/fmb-account.avif\" alt=\"FMB payment details\" width=\"900\" style=\"display:block;width:100%;max-width:900px;height:auto;margin:0 auto\"></p>
-            <p style=\"text-align:center;margin:12px 0 24px\"><a href=\"upi://pay?pa=dbjt-fmb-kalimi@ybl&amp;pn=D%20B%20J%20T%20TRUST%20K%20M%20POONA%20-%20FMB&amp;cu=INR\" style=\"display:inline-block;background:#198754;color:#fff;padding:12px 28px;text-decoration:none;border-radius:4px;font-weight:bold\">Pay Now</a></p>
+            <p style=\"text-align:center;margin:12px 0 24px\"><a href=\"upi://pay?pa=dawoodibohrajamattru.62428145@hdfcbank&amp;pn=D%20B%20J%20T%20TRUST%20K%20M%20POONA%20-%20FMB&amp;cu=INR\" style=\"display:inline-block;background:#198754;color:#fff;padding:12px 28px;text-decoration:none;border-radius:4px;font-weight:bold\">Pay Now</a></p>
         </div>";
 }
 

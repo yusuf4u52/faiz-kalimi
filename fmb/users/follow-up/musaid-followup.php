@@ -26,7 +26,7 @@ foreach (['name', 'Name', 'NAME', 'full_name', 'fullname', 'username'] as $nameC
 // uses. pay.php (upload it to the fmb root, next to the assets folder) is a small
 // public https page with that image and the Pay Now button, because WhatsApp
 // does not make upi:// links tappable.
-const MUSAID_WA_BANK_IMAGE_URL = 'https://kalimijamaatpoona.org/fmb/assets/img/fmb-account.avif';
+// Public https page (pay.php in the fmb root) with the Pay Now button, so the link is tappable in WhatsApp.
 const MUSAID_WA_PAY_URL = 'https://kalimijamaatpoona.org/fmb/pay.php';
 
 /**
@@ -45,7 +45,6 @@ function build_musaid_whatsapp_message(string $memberName, string $musaidName, f
         . "*Outstanding FMB Hoob*\n\n"
         . "Aapni FMB ni total outstanding hoob *₹ " . number_format($totalPending) . "* baki che. "
         . "Aap si adab sathe iltemaas che ke aa hoob ada kari apyeah ane hamne FMB khidmat team ne yaari aapiye.\n\n"
-        . "Bank details ane QR code:\n" . MUSAID_WA_BANK_IMAGE_URL . "\n\n"
         . "Pay Now:\n" . MUSAID_WA_PAY_URL . "\n\n"
         . "Payment kara pachi screenshot ya receipt +91 74998 60950 par aapna Sabeel Number *{$sabeelNumber}* saathe mokli aapso.\n\n"
         . "Shukran,\nFMb Khidmat Team (Kalimi Mohalla)";
