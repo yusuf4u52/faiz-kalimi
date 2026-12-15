@@ -46,7 +46,7 @@ function build_musaid_whatsapp_message(string $memberName, string $musaidName, f
         . "Aapni FMB ni total outstanding hoob *₹ " . number_format($totalPending) . "* baki che. "
         . "Aap si adab sathe iltemaas che ke aa hoob ada kari apyeah ane hamne FMB khidmat team ne yaari aapiye.\n\n"
         . "Pay Now:\n" . MUSAID_WA_PAY_URL . "\n\n"
-        . "Payment kara pachi screenshot ya receipt +91 74998 60950 par aapna Sabeel Number *{$sabeelNumber}* saathe mokli aapso.\n\n"
+        . "Payment kara pachi screenshot +91 74998 60950 par aapna Sabeel Number saathe mokli aapiye.\n\n"
         . "Shukran,\nFMb Khidmat Team (Kalimi Mohalla)";
 }
 
