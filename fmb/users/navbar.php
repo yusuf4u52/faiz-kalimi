@@ -239,7 +239,7 @@ if ($curr_page !== 'events.php') {
 								</h6>
                             </div>
                             <div class="col-3 text-end">
-                                <a class="btn btn-light btn-sm mb-0" href="upi://pay?pa=dawoodibohrajamattru.62428145@hdfcbank&pn=DAWOODI%20BOHRA%20JAMAT%20TRUST%20KALIMI%20MOHALLA%20POONA%20FMB&tn=FMB%20Hoob%20Payment&cu=INR<?php echo $values['Total_Pending']; ?>" id="__UPI_BUTTON__">Pay Now</a>
+                                <a class="btn btn-light btn-sm mb-0" href="upi://pay?pa=dawoodibohrajamattru.62428145@hdfcbank&pn=DAWOODI%20BOHRA%20JAMAT%20TRUST%20KALIMI%20MOHALLA%20POONA%20FMB&tn=FMB%20Hoob%20Payment&cu=INR" id="__UPI_BUTTON__">Pay Now</a>
                             </div>
                         </div>  
                     </div>
