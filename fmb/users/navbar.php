@@ -220,7 +220,13 @@ if ($curr_page !== 'events.php') {
         </div>
     </nav>
 </header>
-<?php if ($values['Total_Pending'] > 5) { ?>
+<?php if ($values['Total_Pending'] > 5) {
+    if ($values['Total_Pending'] < 2000 && $values['Total_Pending'] > 0) {
+        $upiAmount = '&am=' . rawurlencode((string) $values['Total_Pending']);
+    } else {
+        $upiAmount = '&am=' . rawurlencode('2000');
+    }
+ ?>
     <div class="payment-reminder mt-3">
         <div class="container-fluid">
             <div class="row">
@@ -233,7 +239,7 @@ if ($curr_page !== 'events.php') {
 								</h6>
                             </div>
                             <div class="col-3 text-end">
-                                <a class="btn btn-light btn-sm mb-0" href="upi://pay?pa=dawoodibohrajamattru.62428145@hdfcbank&pn=DAWOODI%20BOHRA%20JAMAT%20TRUST%20KALIMI%20MOHALLA%20POONA%20FMB&tn=FMB%20Hoob%20Payment&cu=INR" id="__UPI_BUTTON__">Pay Now</a>
+                                <a class="btn btn-light btn-sm mb-0" href="upi://pay?pa=dawoodibohrajamattru.62428145@hdfcbank&pn=DAWOODI%20BOHRA%20JAMAT%20TRUST%20KALIMI%20MOHALLA%20POONA%20FMB&tn=FMB%20Hoob%20Payment&cu=INR<?php echo $upiAmount; ?>" id="__UPI_BUTTON__">Pay Now</a>
                             </div>
                         </div>  
                     </div>
