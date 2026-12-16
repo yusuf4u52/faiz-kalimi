@@ -221,11 +221,6 @@ if ($curr_page !== 'events.php') {
     </nav>
 </header>
 <?php if ($values['Total_Pending'] > 5) {
-    if ($values['Total_Pending'] < 2000 && $values['Total_Pending'] > 0) {
-        $upiAmount = '&am=' . rawurlencode((string) $values['Total_Pending']);
-    } else {
-        $upiAmount = '&am=' . rawurlencode('2000');
-    }
  ?>
     <div class="payment-reminder mt-3">
         <div class="container-fluid">

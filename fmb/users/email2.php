@@ -61,11 +61,6 @@ function build_dues_block(float $totalPending, string $sabeelNumber): string
 
     $amount = number_format($totalPending);
     $sabeel = e($sabeelNumber);
-    if( $totalPending < 2000 && $totalPending > 0 ) {
-        $upiAmount = '&am=' . rawurlencode((string) $totalPending);
-    } else {
-        $upiAmount = '&am=' . rawurlencode('2000');
-    }
 
     return "<br><br>
         <div style=\"border-top:1px solid #ddd;padding-top:16px;max-width:640px\">
@@ -73,7 +68,7 @@ function build_dues_block(float $totalPending, string $sabeelNumber): string
             <p>Aapna ghare <strong>Faiz ul Mawaid il Burhaniyah</strong> ni barakat pohchi rahi che.</p>
             <p>Aapni FMB ni total outstanding hoob <strong>&#8377; {$amount}</strong> baki che. Aap si adab sathe iltemaas che ke aa hoob ada kari apyeah ane hamne FMB khidmat team ne yaari aapiye.</p>
             <p style=\"text-align:center;margin:16px 0 12px\"><img src=\"https://kalimijamaatpoona.org/fmb/assets/img/fmb-account.jpeg\" alt=\"FMB Account Details\" width=\"900\" style=\"display:block;width:100%;max-width:900px;height:auto;margin:0 auto\"></p>
-            <p style=\"text-align:center;margin:12px 0 20px\"><a href=\"upi://pay?pa=dawoodibohrajamattru.62428145@hdfcbank&amp;pn=DAWOODI%20BOHRA%20JAMAT%20TRUST%20KALIMI%20MOHALLA%20POONA%20FMB&amp;cu=INR&amp;tn=FMB%20Hoob%20Payment&amp;am={$upiAmount}\" style=\"display:inline-block;background:#198754;color:#fff;padding:12px 28px;text-decoration:none;border-radius:4px;font-weight:bold\">Pay Now</a></p>
+            <p style=\"text-align:center;margin:12px 0 20px\"><a href=\"upi://pay?pa=dawoodibohrajamattru.62428145@hdfcbank&amp;pn=DAWOODI%20BOHRA%20JAMAT%20TRUST%20KALIMI%20MOHALLA%20POONA%20FMB&amp;cu=INR&amp;tn=FMB%20Hoob%20Payment\" style=\"display:inline-block;background:#198754;color:#fff;padding:12px 28px;text-decoration:none;border-radius:4px;font-weight:bold\">Pay Now</a></p>
             <p>Payment kara pachi screenshot <a href=\"https://wa.me/917499860950\"><strong>+91 74998 60950</strong></a> par aapna Sabeel Number <strong>{$sabeel}</strong> saathe mokli apyeah.</p>
         </div>";
 }
@@ -99,7 +94,7 @@ try {
             try {
                 $start_list = db_query(
                     $link,
-                    "SELECT `id`, `Thali`, `NAME`, `Email_ID`, (`Previous_Due` + `yearly_hub` - `Paid`) AS Total_Pending FROM thalilist WHERE `id` = ? AND `Active` = 1 LIMIT 1",
+                    "SELECT `id`, `Thali`, `tiffinno`, `NAME`, `Email_ID`, (`Previous_Due` + `yearly_hub` - `Paid`) AS Total_Pending FROM thalilist WHERE `id` = ? AND `Active` = 1 LIMIT 1",
                     "s",
                     [$stop['thali']]
                 );
@@ -128,7 +123,7 @@ try {
                     $stopNotifications[] = [
                         'to' => [$list['Email_ID']],
                         'subject' => 'Thali Stop Notification',
-                        'body' => "Salaam " . e($list['NAME']) . ",<br><br>Your thali has been stopped from tomorrow till the date you selected in the FMB Website.<br><br> Note: If your thali is stopped by mistake, please whatsapp us on <a href='https://wa.me/919826932974' target='_blank'>+91 98269 32974</a>" . build_dues_block((float) ($list['Total_Pending'] ?? 0), (string) $list['Thali']) . "<br><br>Shukran,<br>FMb Khidmat Team (Kalimi Mohalla)",
+                        'body' => "Salaam " . e($list['NAME']) . ",<br><br>Your thali has been stopped from tomorrow till the date you selected in the FMB Website.<br<br><strong>Sabeel No:</strong> " . e($list['Thali']) . "<br><strong>Thali No:</strong> " . e($list['tiffinno']) . "<br><br>Note: If your thali is stopped by mistake, please whatsapp us on <a href='https://wa.me/919826932974' target='_blank'>+91 98269 32974</a>" . build_dues_block((float) ($list['Total_Pending'] ?? 0), (string) $list['Thali']) . "<br><br>Shukran,<br>FMb Khidmat Team (Kalimi Mohalla)",
                     ];
                 }
             } catch (Throwable $e) {
@@ -143,7 +138,7 @@ try {
     // stop_thali row, so they are deliberately excluded from this process.
     $chk_stop_thali = db_query(
         $link,
-        "SELECT t.`id`, t.`Thali`, t.`NAME`, t.`Email_ID`, (t.`Previous_Due` + t.`yearly_hub` - t.`Paid`) AS Total_Pending
+        "SELECT t.`id`, t.`Thali`, t.`tiffinno`, t.`NAME`, t.`Email_ID`, (t.`Previous_Due` + t.`yearly_hub` - t.`Paid`) AS Total_Pending
          FROM thalilist t
          INNER JOIN stop_thali stopped_today
              ON stopped_today.`thali` = t.`id` AND stopped_today.`stop_date` = ?
@@ -184,7 +179,7 @@ try {
                 $startNotifications[] = [
                     'to' => [$list['Email_ID']],
                     'subject' => 'Thali Start Notification',
-                    'body' => "Salaam " . e($list['NAME']) . ",<br><br>Your thali has been started from tomorrow.<br><br>Note: If your thali is started by mistake or you wish to extend the period, please whatsapp us on <a href='https://wa.me/919826932974' target='_blank'>+91 98269 32974</a>" . build_dues_block((float) ($list['Total_Pending'] ?? 0), (string) $list['Thali']) . "<br><br>Shukran,<br>FMb Khidmat Team (Kalimi Mohalla)",
+                    'body' => "Salaam " . e($list['NAME']) . ",<br><br>Your thali has been started from tomorrow.<br><br><strong>Sabeel No:</strong> " . e($list['Thali']) . "<br><strong>Thali No:</strong> " . e($list['tiffinno']) . "<br><br>Note: If your thali is started by mistake or you wish to extend the period, please whatsapp us on <a href='https://wa.me/919826932974' target='_blank'>+91 98269 32974</a>" . build_dues_block((float) ($list['Total_Pending'] ?? 0), (string) $list['Thali']) . "<br><br>Shukran,<br>FMb Khidmat Team (Kalimi Mohalla)",
                 ];
             } catch (Throwable $e) {
                 error_log('[email2.php] Start notification DB error: ' . $e->getMessage());

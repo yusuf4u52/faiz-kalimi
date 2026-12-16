@@ -34,13 +34,15 @@ const MUSAID_WA_PAY_URL = 'https://kalimijamaatpoona.org/fmb/pay.php';
  * puts in the stop/start emails: same wording and same order (heading, amount,
  * bank details/QR, Pay Now, receipt note).
  */
-function build_musaid_whatsapp_message(string $memberName, string $musaidName, float $totalPending, string $sabeelNumber): string
+function build_musaid_whatsapp_message(string $memberName, string $musaidName, float $totalPending, string $sabeelNumber, string $itsNumber): string
 {
     $intro = $musaidName !== ''
         ? "Me {$musaidName} aapno FMB no Musaid chu."
         : 'Me aapno FMB no Musaid chu.';
 
     return "Salaam {$memberName},\n\n"
+        . "Sabeel No: {$sabeelNumber}\n\n"
+        . "ITS No: {$itsNumber}\n\n"
         . $intro . "\n\n"
         . "*Outstanding FMB Hoob*\n\n"
         . "Aapni FMB ni total outstanding hoob *₹ " . number_format($totalPending) . "* baki che. "
@@ -91,7 +93,7 @@ $headings = ['#', 'Sabeel No', 'Thali No', 'Contact', 'Whatsapp', 'ITS No', 'Nam
                                         <td><?php echo e($v['Thali']); ?></td>
                                         <td><?php echo e($v['tiffinno']); ?></td>
                                         <td><a href="tel:<?php echo e($v['CONTACT']); ?>"><?php echo e($v['CONTACT']); ?></a></td>
-                                        <?php $waText = build_musaid_whatsapp_message((string) $v['NAME'], $musaidName, (float) $v['Total_Pending'], (string) $v['Thali']); ?>
+                                        <?php $waText = build_musaid_whatsapp_message((string) $v['NAME'], $musaidName, (float) $v['Total_Pending'], (string) $v['Thali'], (string) $v['ITS_No']); ?>
                                         <td><a href="https://wa.me/91<?php echo e($v['WhatsApp']); ?>?text=<?php echo e(rawurlencode($waText)); ?>" target="_blank"><?php echo e($v['WhatsApp']); ?></a></td>
                                         <td><?php echo e($v['ITS_No']); ?></td>
                                         <td><?php echo e($v['NAME']); ?></td>

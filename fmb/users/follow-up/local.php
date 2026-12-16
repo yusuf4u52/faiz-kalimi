@@ -3,6 +3,32 @@ include('../header.php');
 include('../navbar.php');
 require_once('../helpers.php');
 require_once(__DIR__ . '/musaid-bulk.php');
+
+// A WhatsApp link can only carry text, so the bank/QR image and the Pay Now
+// button of the email become two links. The image is the same file email2.php
+// uses. pay.php (upload it to the fmb root, next to the assets folder) is a small
+// public https page with that image and the Pay Now button, because WhatsApp
+// does not make upi:// links tappable.
+// Public https page (pay.php in the fmb root) with the Pay Now button, so the link is tappable in WhatsApp.
+const MUSAID_WA_PAY_URL = 'https://kalimijamaatpoona.org/fmb/pay.php';
+
+/**
+ * Plain-text WhatsApp version of the outstanding-dues message that email2.php
+ * puts in the stop/start emails: same wording and same order (heading, amount,
+ * bank details/QR, Pay Now, receipt note).
+ */
+function build_musaid_whatsapp_message(string $memberName, float $totalPending, string $sabeelNumber, string $itsNumber): string
+{
+    return "Salaam {$memberName},\n\n"
+        . "Sabeel No: {$sabeelNumber}\n\n"
+        . "ITS No: {$itsNumber}\n\n"
+        . "*Outstanding FMB Hoob*\n\n"
+        . "Aapni FMB ni total outstanding hoob *₹ " . number_format($totalPending) . "* baki che. "
+        . "Aap si adab sathe iltemaas che ke aa hoob ada kari apyeah ane hamne FMB khidmat team ne yaari aapiye.\n\n"
+        . "Pay Now:\n" . MUSAID_WA_PAY_URL . "\n\n"
+        . "Payment kara pachi screenshot +91 74998 60950 par aapna Sabeel Number saathe mokli aapiye.\n\n"
+        . "Shukran,\nFMb Khidmat Team (Kalimi Mohalla)";
+}
 ?>
 
 <div class="card">
@@ -52,7 +78,8 @@ require_once(__DIR__ . '/musaid-bulk.php');
                                         <td><?php echo e($values['Thali']); ?></td>
                                         <td data-order="<?php echo e((string) $values['tiffinno']); ?>"><?php echo bulk_musaid_checkbox($values['thali_pk'] ?? 0); ?><?php echo e($values['tiffinno']); ?></td>
                                         <td><a href="tel:<?php echo e($values['CONTACT']); ?>"><?php echo e($values['CONTACT']); ?></a></td>
-                                        <td><a href="https://wa.me/91<?php echo e($values['WhatsApp']); ?>" target="_blank"><?php echo e($values['WhatsApp']); ?></a></td>
+                                        <?php $waText = build_musaid_whatsapp_message((string) $values['NAME'], (float) $values['Total_Pending'], (string) $values['Thali'], (string) $values['ITS_No']); ?>
+                                        <td><a href="https://wa.me/91<?php echo e($values['WhatsApp']); ?>?text=<?php echo e(rawurlencode($waText)); ?>" target="_blank"><?php echo e($values['WhatsApp']); ?></a></td>
                                         <td><?php echo e($values['ITS_No']); ?></td>
                                         <td><?php echo e($values['NAME']); ?></td>
                                         <td><?php echo e((string) $values['previous_hub']); ?></td>

@@ -9,7 +9,7 @@ const PAY_UPI_ID   = 'dawoodibohrajamattru.62428145@hdfcbank';
 const PAY_UPI_NAME = 'DAWOODI BOHRA JAMAT TRUST KALIMI MOHALLA POONA FMB';
 const PAY_UPI_NOTE = 'FMB Hoob Payment';
 
-$upiLink = 'upi://pay?pa=' . rawurlencode(PAY_UPI_ID) . '&pn=' . rawurlencode(PAY_UPI_NAME) . '&cu=INR&tn=' . rawurlencode(PAY_UPI_NOTE). '&am=2000'; // Default amount is ₹2000, but the user can change it in their UPI app.
+$upiLink = 'upi://pay?pa=' . rawurlencode(PAY_UPI_ID) . '&pn=' . rawurlencode(PAY_UPI_NAME) . '&cu=INR&tn=' . rawurlencode(PAY_UPI_NOTE);
 // '@' is allowed unescaped in a UPI deep link and some apps are picky about %40.
 $upiLink = str_replace('%40', '@', $upiLink);
 
