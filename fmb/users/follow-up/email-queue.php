@@ -181,7 +181,7 @@ function buildReminderEmail(array $member): string
             <p><strong>Note:</strong> Agar aap aa hoob pehla thi ada kari chuka ho, to payment ni receipt ya transfer nu screenshot hamne mokli aapso, taake hame records update kari shakay.</p>
             <p>Shukran,<br><strong>FMB Khidmat Team (Kalimi Mohalla)</strong></p>
             <p style=\"text-align:center;margin:24px 0 12px\"><img src=\"https://kalimijamaatpoona.org/fmb/assets/img/fmb-account.jpeg\" alt=\"FMB Account Details\" width=\"900\" style=\"display:block;width:100%;max-width:900px;height:auto;margin:0 auto\"></p>
-            <p style=\"text-align:center;margin:12px 0 24px\"><a href=\"upi://pay?pa=dawoodibohrajamattru.62428145@hdfcbank&amp;pn=D%20B%20J%20TRUST%20K%20M%20POONA%20-%20FMB&amp;cu=INR&amp;tn=FMB+Hoob+Payment\" style=\"display:inline-block;background:#198754;color:#fff;padding:12px 28px;text-decoration:none;border-radius:4px;font-weight:bold\">Pay Now</a></p>
+            <p style=\"text-align:center;margin:12px 0 24px\"><a href=\"upi://pay?pa=dawoodibohrajamattru.62428145@hdfcbank&amp;pn=DAWOODI%20BOHRA%20JAMAT%20TRUST%20KALIMI%20MOHALLA%20POONA%20FMB&amp;cu=INR&amp;tn=FMB%20Hoob%20Payment\" style=\"display:inline-block;background:#198754;color:#fff;padding:12px 28px;text-decoration:none;border-radius:4px;font-weight:bold\">Pay Now</a></p>
         </div>";
 }
 

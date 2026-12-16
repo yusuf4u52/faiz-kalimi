@@ -6,9 +6,10 @@
 // It shows only the bank/QR image and the UPI ID — no member data, no login.
 
 const PAY_UPI_ID   = 'dawoodibohrajamattru.62428145@hdfcbank';
-const PAY_UPI_NAME = 'D B J TRUST K M POONA - FMB';
+const PAY_UPI_NAME = 'DAWOODI BOHRA JAMAT TRUST KALIMI MOHALLA POONA FMB';
+const PAY_UPI_NOTE = 'FMB Hoob Payment';
 
-$upiLink = 'upi://pay?pa=' . rawurlencode(PAY_UPI_ID) . '&pn=' . rawurlencode(PAY_UPI_NAME) . '&cu=INR&tn=FMB+Hoob+Payment';
+$upiLink = 'upi://pay?pa=' . rawurlencode(PAY_UPI_ID) . '&pn=' . rawurlencode(PAY_UPI_NAME) . '&cu=INR&tn=' . rawurlencode(PAY_UPI_NOTE);
 // '@' is allowed unescaped in a UPI deep link and some apps are picky about %40.
 $upiLink = str_replace('%40', '@', $upiLink);
 
