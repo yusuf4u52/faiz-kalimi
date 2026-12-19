@@ -82,7 +82,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'previ
         $errorMessage = 'Enter a Sabeel number.';
     } else {
         try {
-            set_time_limit(120);
+            // Each JamaatOnline request can take up to its own cURL timeout,
+            // and transient host outages are retried (see JamaatOnlineClient),
+            // so the old 120s cap could kill the script mid-retry and turn a
+            // recoverable blip into a fatal max_execution_time error.
+            set_time_limit(600);
 
             $jo = $config['jamaatonline'];
             $reportConfig = $config['report'] ?? [];

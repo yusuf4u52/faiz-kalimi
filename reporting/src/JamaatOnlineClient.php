@@ -13,6 +13,31 @@ namespace JamaatReport;
  */
 class JamaatOnlineClient
 {
+    // The jamaat-wide Sabeel due report is a multi-megabyte ASP.NET page
+    // (~2.7MB and growing) and routinely takes longer than 30s to stream from
+    // the jamaat's shared host. A per-request cap that low made the full
+    // report scrape fail with "Operation timed out ... bytes received"
+    // before the body finished, which broke both the cache refresh and the
+    // emailed statements. Keep this comfortably above the observed transfer
+    // time; callers that need a tighter overall bound set their own
+    // set_time_limit().
+    private const HTTP_TIMEOUT_SECONDS = 180;
+
+    // The jamaat host intermittently stops accepting connections for minutes
+    // at a time (observed: an 8-minute connect hang on the Faiz report, then
+    // normal 3-5s responses moments later). Cap the connect phase separately
+    // so a down host fails fast instead of hanging the whole run, and abandon
+    // transfers that stall mid-body (a slow-but-moving multi-MB download is
+    // still allowed by the much higher total timeout above).
+    private const HTTP_CONNECT_TIMEOUT_SECONDS = 20;
+    private const HTTP_STALL_BYTES_PER_SECOND = 100;
+    private const HTTP_STALL_SECONDS = 30;
+
+    // Transient connect/read failures and 5xx/429 responses are retried with
+    // a short backoff; every request this class makes is a read-only query, so
+    // resending is safe.
+    private const HTTP_MAX_ATTEMPTS = 3;
+
     private string $baseUrl;
     private string $username;
     private string $password;
@@ -677,42 +702,59 @@ class JamaatOnlineClient
      */
     private function curl(string $method, string $url, ?array $postFields = null, array $extraHeaders = [], ?string $rawBody = null): array
     {
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_COOKIEJAR => $this->cookieJar,
-            CURLOPT_COOKIEFILE => $this->cookieJar,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_USERAGENT => 'Mozilla/5.0 (jamaat-pledge-report)',
-            CURLOPT_TIMEOUT => 30,
-            CURLOPT_HTTPHEADER => $extraHeaders,
-        ]);
+        for ($attempt = 1; ; $attempt++) {
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_COOKIEJAR => $this->cookieJar,
+                CURLOPT_COOKIEFILE => $this->cookieJar,
+                CURLOPT_FOLLOWLOCATION => false,
+                CURLOPT_USERAGENT => 'Mozilla/5.0 (jamaat-pledge-report)',
+                CURLOPT_TIMEOUT => self::HTTP_TIMEOUT_SECONDS,
+                CURLOPT_CONNECTTIMEOUT => self::HTTP_CONNECT_TIMEOUT_SECONDS,
+                CURLOPT_LOW_SPEED_LIMIT => self::HTTP_STALL_BYTES_PER_SECOND,
+                CURLOPT_LOW_SPEED_TIME => self::HTTP_STALL_SECONDS,
+                CURLOPT_HTTPHEADER => $extraHeaders,
+            ]);
 
-        // Local XAMPP installs commonly ship without a CA bundle wired up.
-        // If we've vendored one for local dev, use it; production LAMP hosts
-        // normally have valid system CA certs already, so this is a no-op there.
-        $localCaBundle = __DIR__ . '/../config/cacert.pem';
-        if (is_file($localCaBundle)) {
-            curl_setopt($ch, CURLOPT_CAINFO, $localCaBundle);
-        }
-
-        if ($method === 'POST') {
-            curl_setopt($ch, CURLOPT_POST, true);
-            if ($rawBody !== null) {
-                curl_setopt($ch, CURLOPT_POSTFIELDS, $rawBody);
-            } elseif ($postFields !== null) {
-                curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($postFields));
+            // Local XAMPP installs commonly ship without a CA bundle wired up.
+            // If we've vendored one for local dev, use it; production LAMP hosts
+            // normally have valid system CA certs already, so this is a no-op there.
+            $localCaBundle = __DIR__ . '/../config/cacert.pem';
+            if (is_file($localCaBundle)) {
+                curl_setopt($ch, CURLOPT_CAINFO, $localCaBundle);
             }
+
+            if ($method === 'POST') {
+                curl_setopt($ch, CURLOPT_POST, true);
+                if ($rawBody !== null) {
+                    curl_setopt($ch, CURLOPT_POSTFIELDS, $rawBody);
+                } elseif ($postFields !== null) {
+                    curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($postFields));
+                }
+            }
+
+            $body = curl_exec($ch);
+            $error = $body === false ? curl_error($ch) : '';
+            $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+
+            // A completed response is only worth retrying if the server itself
+            // failed transiently; 4xx (bad credentials, missing page) won't
+            // improve on a second try.
+            $transient = $body === false || $status >= 500 || $status === 429;
+            if (!$transient || $attempt >= self::HTTP_MAX_ATTEMPTS) {
+                if ($body === false) {
+                    throw new \RuntimeException("cURL request to $url failed after $attempt attempt(s): $error");
+                }
+
+                return ['status' => $status, 'body' => $body];
+            }
+
+            // 1s, then 2s. The host's outages last minutes, but so does a
+            // single hung request, so a couple of cheap retries usually ride
+            // out the blip without stalling the whole run.
+            usleep($attempt * 1_000_000);
         }
-
-        $body = curl_exec($ch);
-        if ($body === false) {
-            $error = curl_error($ch);
-            throw new \RuntimeException("cURL request to $url failed: $error");
-        }
-
-        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-
-        return ['status' => $status, 'body' => $body];
     }
 }

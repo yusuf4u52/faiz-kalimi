@@ -19,6 +19,10 @@ declare(strict_types=1);
 //   --only-sabeel-no   Process only the given Sabeel number.
 //   --only-its-no      Process only the member with the given ITS number.
 
+// Long-running cron job: per-request cURL timeouts (and retries) already bound
+// each JamaatOnline call, so don't let PHP's own execution limit kill the run.
+set_time_limit(0);
+
 require __DIR__ . '/../../fmb/vendor/autoload.php';
 
 use JamaatReport\JamaatOnlineClient;

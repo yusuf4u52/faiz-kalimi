@@ -17,6 +17,10 @@ declare(strict_types=1);
 //
 // Usage: php scripts/refresh_cache.php
 
+// Long-running cron job: per-request cURL timeouts (and retries) already bound
+// each JamaatOnline call, so don't let PHP's own execution limit kill the run.
+set_time_limit(0);
+
 require __DIR__ . '/../../fmb/vendor/autoload.php';
 
 use JamaatReport\JamaatDataCache;
