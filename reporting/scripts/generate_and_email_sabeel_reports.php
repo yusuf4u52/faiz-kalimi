@@ -16,8 +16,9 @@ declare(strict_types=1);
 //
 //   --dry-run          Build and log every report, but don't send any email.
 //   --limit=N          Stop after processing N Sabeel holders (for testing).
-//   --only-sabeel-no   Process only the given Sabeel number.
-//   --only-its-no      Process only the member with the given ITS number.
+//   --only-sabeel-no   Process only the given Sabeel number(s); comma-separated.
+//   --only-its-no      Process only the member(s) with the given ITS number(s);
+//                      comma-separated.
 //   --live             Ignore the cached snapshot and scrape everything fresh.
 
 // Long-running cron job: per-request cURL timeouts (and retries) already bound
@@ -45,8 +46,24 @@ $reportConfig = $config['report'] ?? [];
 $options = getopt('', ['dry-run', 'limit:', 'only-sabeel-no:', 'only-its-no:', 'live']);
 $dryRun = array_key_exists('dry-run', $options);
 $limit = isset($options['limit']) ? (int) $options['limit'] : null;
-$onlySabeelNo = (string) ($options['only-sabeel-no'] ?? '');
-$onlyItsNo = (string) ($options['only-its-no'] ?? '');
+
+// getopt returns a string for a single occurrence and an array when the same
+// option is repeated; each value may itself be a comma-separated list.
+$parseFilterValues = static function ($value): array {
+    $values = [];
+    foreach ((array) $value as $item) {
+        foreach (explode(',', (string) $item) as $part) {
+            $part = trim($part);
+            if ($part !== '') {
+                $values[$part] = true;
+            }
+        }
+    }
+
+    return array_map('strval', array_keys($values));
+};
+$onlySabeelNos = $parseFilterValues($options['only-sabeel-no'] ?? '');
+$onlyItsNos = $parseFilterValues($options['only-its-no'] ?? '');
 $forceLive = array_key_exists('live', $options);
 
 $client = new JamaatOnlineClient($jo['base_url'], $jo['username'], $jo['password']);
@@ -63,11 +80,17 @@ if ($snapshot !== null) {
     $client->selectFiscalYear($snapshot['fiscalYearId']);
 
     $dueRows = $snapshot['dueRows'];
-    if ($onlySabeelNo !== '') {
-        $dueRows = array_values(array_filter($dueRows, static fn (array $r): bool => $r['sabeelNo'] === $onlySabeelNo));
+    if ($onlySabeelNos !== []) {
+        $dueRows = array_values(array_filter(
+            $dueRows,
+            static fn (array $r): bool => in_array($r['sabeelNo'], $onlySabeelNos, true)
+        ));
     }
-    if ($onlyItsNo !== '') {
-        $dueRows = array_values(array_filter($dueRows, static fn (array $r): bool => $r['itsNo'] === $onlyItsNo));
+    if ($onlyItsNos !== []) {
+        $dueRows = array_values(array_filter(
+            $dueRows,
+            static fn (array $r): bool => in_array($r['itsNo'], $onlyItsNos, true)
+        ));
     }
 
     // Only the roster entries these due lines can reference are needed.
@@ -94,9 +117,63 @@ if ($snapshot !== null) {
 
     // A filter narrows both the due-report scrape and the roster search server-side
     // (much cheaper than fetching the whole jamaat's ~1200 members / ~1180 Sabeel
-    // lines just to throw most of it away when testing against one Sabeel).
-    $dueRows = $client->getSabeelDueReport($onlySabeelNo, $onlyItsNo);
-    $roster = $client->getSabeelMemberRoster($onlyItsNo, $onlySabeelNo);
+    // lines just to throw most of it away when testing against one Sabeel). The
+    // site accepts one value per search, so a multi-value run fetches the
+    // jamaat-wide report/roster once and filters it locally instead.
+    if (count($onlySabeelNos) <= 1 && count($onlyItsNos) <= 1) {
+        $dueRows = $client->getSabeelDueReport($onlySabeelNos[0] ?? '', $onlyItsNos[0] ?? '');
+        $roster = $client->getSabeelMemberRoster($onlyItsNos[0] ?? '', $onlySabeelNos[0] ?? '');
+    } else {
+        // The site accepts one value per search, so query each requested value
+        // separately and merge (deduping rows the server repeats across
+        // queries) instead of pulling the whole jamaat-wide report.
+        $dueRows = [];
+        $roster = [];
+        $seenRows = [];
+        $queries = [];
+        foreach ($onlyItsNos as $its) {
+            $queries[] = ['', $its];
+        }
+        foreach ($onlySabeelNos as $sabeelNo) {
+            $queries[] = [$sabeelNo, ''];
+        }
+        foreach ($queries as [$sabeelNo, $its]) {
+            foreach ($client->getSabeelDueReport($sabeelNo, $its) as $row) {
+                $key = serialize($row);
+                if (!isset($seenRows[$key])) {
+                    $seenRows[$key] = true;
+                    $dueRows[] = $row;
+                }
+            }
+            foreach ($client->getSabeelMemberRoster($its, $sabeelNo) as $memberId => $member) {
+                $roster[$memberId] = $member;
+            }
+        }
+
+        // A search filtered by ITS also returns that member's other Sabeels
+        // (and vice versa), so re-apply the exact requested values.
+        if ($onlySabeelNos !== []) {
+            $dueRows = array_values(array_filter(
+                $dueRows,
+                static fn (array $r): bool => in_array($r['sabeelNo'], $onlySabeelNos, true)
+            ));
+        }
+        if ($onlyItsNos !== []) {
+            $dueRows = array_values(array_filter(
+                $dueRows,
+                static fn (array $r): bool => in_array($r['itsNo'], $onlyItsNos, true)
+            ));
+        }
+
+        $wantedIts = [];
+        foreach ($dueRows as $r) {
+            $wantedIts[$r['itsNo']] = true;
+        }
+        $roster = array_filter(
+            $roster,
+            static fn (array $m): bool => isset($wantedIts[$m['itsNo']])
+        );
+    }
     echo 'Due report lines: ' . count($dueRows) . ', roster size: ' . count($roster) . "\n";
 
     // Madresa has no per-member filter — every run fetches the whole (small, ~60
