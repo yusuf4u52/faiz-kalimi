@@ -251,7 +251,7 @@ foreach ($reports as $report) {
             $mailer->send(
                 $email,
                 $name,
-                "Your Statement of Dues — {$fiscalYearLabel}",
+                "Your Statement of Dues - {$fiscalYearLabel}",
                 $bodyHtml,
                 $pdfHtml,
                 "sabeel-{$report['sabeelNo']}-statement.pdf"
