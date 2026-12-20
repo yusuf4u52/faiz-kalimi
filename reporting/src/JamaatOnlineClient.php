@@ -737,7 +737,10 @@ class JamaatOnlineClient
             $body = curl_exec($ch);
             $error = $body === false ? curl_error($ch) : '';
             $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            curl_close($ch);
+            // curl_close() is deprecated as of PHP 8.5 (it has had no effect
+            // since 8.0, where the handle became a self-freeing object) — just
+            // drop the reference instead.
+            unset($ch);
 
             // A completed response is only worth retrying if the server itself
             // failed transiently; 4xx (bad credentials, missing page) won't
