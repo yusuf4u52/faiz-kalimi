@@ -11,7 +11,12 @@ namespace JamaatReport;
  */
 final class SabeelReportBuilder
 {
-    public function __construct(private JamaatOnlineClient $client)
+    /**
+     * @param bool $skipDuesWithoutEmail When true, a HOF with no email on file
+     *   skips the (expensive) Faiz/Hoob lookups, since the caller is the
+     *   statement mailer and will skip them anyway. Leave false for previews.
+     */
+    public function __construct(private JamaatOnlineClient $client, private bool $skipDuesWithoutEmail = false)
     {
     }
 
@@ -97,16 +102,51 @@ final class SabeelReportBuilder
             $madresaByHofIts[$hofItsNo][] = $feeRow;
         }
 
-        foreach ($bySabeelNo as &$report) {
-            $memberId = $itsNoToMemberId[$report['itsNo']] ?? null;
-            $report['hof'] = $memberId !== null ? $this->client->getMumineenDetail($memberId) : [];
+        // HOF contact details for every report, in one parallel batch.
+        $memberIdBySabeelNo = [];
+        foreach ($bySabeelNo as $sabeelNo => $report) {
+            $memberIdBySabeelNo[$sabeelNo] = $itsNoToMemberId[$report['itsNo']] ?? null;
+        }
+        $memberIds = array_values(array_unique(array_filter(
+            $memberIdBySabeelNo,
+            static fn ($memberId): bool => $memberId !== null
+        )));
+        $hofByMemberId = $memberIds !== [] ? $this->client->getMumineenDetails($memberIds) : [];
 
+        foreach ($bySabeelNo as $sabeelNo => &$report) {
+            $memberId = $memberIdBySabeelNo[$sabeelNo];
+            $report['hof'] = $memberId !== null ? ($hofByMemberId[$memberId] ?? []) : [];
+        }
+        unset($report);
+
+        // Faiz/Hoob are two page searches per member, far more expensive than
+        // everything above, so the statement mailer can skip them entirely for
+        // HOFs it has no email for (see $skipDuesWithoutEmail).
+        $itsNosForDues = [];
+        foreach ($bySabeelNo as $report) {
+            if ($this->skipDuesWithoutEmail && trim($report['hof']['email'] ?? '') === '') {
+                continue;
+            }
+            $itsNosForDues[$report['itsNo']] = $report['itsNo'];
+        }
+        $itsNosForDues = array_values($itsNosForDues);
+
+        $faizByIts = [];
+        $hoobByIts = [];
+        if ($itsNosForDues !== []) {
+            // One GET per page to grab its form fields, then every member's
+            // search runs in parallel (see JamaatOnlineClient::curlMany()).
+            $faizByIts = $this->client->getFaizDueReports($this->client->fetchFaizDueForm(), $itsNosForDues);
+            $hoobByIts = $this->client->getHoobDueReports($this->client->fetchHoobDueForm(), $itsNosForDues);
+        }
+
+        foreach ($bySabeelNo as &$report) {
             [$report['faizPreviousDue'], $report['faizCurrentDue']] = $this->faizPreviousAndCurrentDue(
-                $this->client->getFaizDueReport($report['itsNo'])
+                $faizByIts[$report['itsNo']] ?? []
             );
             $report['faizDue'] = $report['faizPreviousDue'] + $report['faizCurrentDue'];
 
-            $hoobRows = $this->client->getHoobDueReport($report['itsNo']);
+            $hoobRows = $hoobByIts[$report['itsNo']] ?? [];
             $report['hoobLines'] = array_map(
                 static fn (array $r) => ['hoobName' => $r['hoobName'], 'takhmeenYear' => $r['takhmeenYear'], 'due' => $r['due']],
                 $hoobRows

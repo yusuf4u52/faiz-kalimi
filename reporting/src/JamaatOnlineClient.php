@@ -297,6 +297,55 @@ class JamaatOnlineClient
     public function getMumineenDetail(int $memberId): array
     {
         $result = $this->callJsonOperation('GetMumineenDetailByID', ['ID' => $memberId]);
+
+        return $this->parseMumineenDetail($result);
+    }
+
+    /**
+     * Same as getMumineenDetail(), but for many members at once: every lookup
+     * is an independent read-only JSON call, so they're issued in parallel
+     * (see curlMany()) instead of one round-trip at a time.
+     *
+     * @param int[] $memberIds
+     * @return array<int, array<string, string>> Keyed by Member ID; a member with no details maps to [].
+     */
+    public function getMumineenDetails(array $memberIds): array
+    {
+        $this->assertLoggedIn();
+
+        $requests = [];
+        foreach ($memberIds as $i => $memberId) {
+            $requests[$i] = [
+                'method' => 'POST',
+                'url' => $this->baseUrl . '/JamaatOnline.asmx/GetMumineenDetailByID',
+                'extraHeaders' => ['Content-Type: application/json; charset=utf-8'],
+                'rawBody' => json_encode(['ID' => $memberId], JSON_THROW_ON_ERROR),
+            ];
+        }
+
+        $details = [];
+        foreach ($this->curlMany($requests) as $i => $resp) {
+            if ($resp['status'] !== 200) {
+                throw new \RuntimeException("JSON call to GetMumineenDetailByID failed with HTTP {$resp['status']}: {$resp['body']}");
+            }
+
+            $decoded = json_decode($resp['body'], true);
+            if (!is_array($decoded) || !array_key_exists('d', $decoded)) {
+                throw new \RuntimeException("JSON call to GetMumineenDetailByID returned an unexpected shape: {$resp['body']}");
+            }
+
+            $details[$memberIds[$i]] = $this->parseMumineenDetail($decoded['d']);
+        }
+
+        return $details;
+    }
+
+    /**
+     * @param mixed $result A GetMumineenDetailByID `.d` payload.
+     * @return array<string, string> Keyed by lowercased label with spaces stripped.
+     */
+    private function parseMumineenDetail($result): array
+    {
         $details = is_array($result) ? ($result['Details'] ?? '') : '';
 
         $fields = [];
@@ -403,19 +452,70 @@ class JamaatOnlineClient
      */
     public function getFaizDueReport(string $itsNo): array
     {
+        return $this->getFaizDueReports($this->fetchFaizDueForm(), [$itsNo])[$itsNo] ?? [];
+    }
+
+    /**
+     * Fetches the Faiz page's form once, so many members can then be searched
+     * against it. The page is only read for its ASP.NET form fields
+     * (__VIEWSTATE etc.), which don't depend on the member being searched, so
+     * one GET replaces one GET per member (see getFaizDueReports()).
+     *
+     * @return array<string, string>
+     */
+    public function fetchFaizDueForm(): array
+    {
         $this->assertLoggedIn();
 
         $resp = $this->curl('GET', $this->baseUrl . '/Jamaat/FaizYealybaseduereport.aspx');
-        $fields = HtmlForm::extractFields($resp['body']);
-        $fields['ctl00$ctl00$JamaatContent$MainContent$txtitsno'] = $itsNo;
-        $fields['ctl00$ctl00$JamaatContent$MainContent$ButtonSave'] = 'Search';
 
-        $searchResp = $this->curl('POST', $this->baseUrl . '/Jamaat/FaizYealybaseduereport.aspx', $fields);
-        if ($searchResp['status'] !== 200) {
-            throw new \RuntimeException("FaizYealybaseduereport.aspx search failed with HTTP {$searchResp['status']}.");
+        return HtmlForm::extractFields($resp['body']);
+    }
+
+    /**
+     * Searches the Faiz due report for many ITS numbers in parallel, reusing
+     * one already-fetched page form (see fetchFaizDueForm()).
+     *
+     * @param array<string, string> $form
+     * @param string[] $itsNos
+     * @return array<string, array<int, array{itsNo: string, sabeelNo: string, fullName: string, mohallaName: string, takhmeenYear: string, takhmeenType: string, takhmeenAmount: float, previousDue: float, due: float}>>
+     *   Keyed by the requested ITS No.
+     */
+    public function getFaizDueReports(array $form, array $itsNos): array
+    {
+        $this->assertLoggedIn();
+
+        $requests = [];
+        foreach ($itsNos as $i => $itsNo) {
+            $fields = $form;
+            $fields['ctl00$ctl00$JamaatContent$MainContent$txtitsno'] = (string) $itsNo;
+            $fields['ctl00$ctl00$JamaatContent$MainContent$ButtonSave'] = 'Search';
+
+            $requests[$i] = [
+                'method' => 'POST',
+                'url' => $this->baseUrl . '/Jamaat/FaizYealybaseduereport.aspx',
+                'postFields' => $fields,
+            ];
         }
 
-        if (!preg_match('/<tbody>(.*?)<\/tbody>/is', $searchResp['body'], $tbodyMatch)) {
+        $reports = [];
+        foreach ($this->curlMany($requests) as $i => $resp) {
+            if ($resp['status'] !== 200) {
+                throw new \RuntimeException("FaizYealybaseduereport.aspx search failed with HTTP {$resp['status']}.");
+            }
+
+            $reports[(string) $itsNos[$i]] = $this->parseFaizDueRows($resp['body']);
+        }
+
+        return $reports;
+    }
+
+    /**
+     * @return array<int, array{itsNo: string, sabeelNo: string, fullName: string, mohallaName: string, takhmeenYear: string, takhmeenType: string, takhmeenAmount: float, previousDue: float, due: float}>
+     */
+    private function parseFaizDueRows(string $html): array
+    {
+        if (!preg_match('/<tbody>(.*?)<\/tbody>/is', $html, $tbodyMatch)) {
             return [];
         }
 
@@ -460,19 +560,68 @@ class JamaatOnlineClient
      */
     public function getHoobDueReport(string $itsNo): array
     {
+        return $this->getHoobDueReports($this->fetchHoobDueForm(), [$itsNo])[$itsNo] ?? [];
+    }
+
+    /**
+     * Fetches the Hoob page's form once for reuse across many members — see
+     * fetchFaizDueForm() for why one GET suffices.
+     *
+     * @return array<string, string>
+     */
+    public function fetchHoobDueForm(): array
+    {
         $this->assertLoggedIn();
 
         $resp = $this->curl('GET', $this->baseUrl . '/Jamaat/HoobOutstandingvb.aspx');
-        $fields = HtmlForm::extractFields($resp['body']);
-        $fields['ctl00$ctl00$JamaatContent$MainContent$txtitsno'] = $itsNo;
-        $fields['ctl00$ctl00$JamaatContent$MainContent$ButtonSearch'] = 'Search';
 
-        $searchResp = $this->curl('POST', $this->baseUrl . '/Jamaat/HoobOutstandingvb.aspx', $fields);
-        if ($searchResp['status'] !== 200) {
-            throw new \RuntimeException("HoobOutstandingvb.aspx search failed with HTTP {$searchResp['status']}.");
+        return HtmlForm::extractFields($resp['body']);
+    }
+
+    /**
+     * Searches the Hoob outstanding report for many ITS numbers in parallel,
+     * reusing one already-fetched page form (see fetchHoobDueForm()).
+     *
+     * @param array<string, string> $form
+     * @param string[] $itsNos
+     * @return array<string, array<int, array{hoobName: string, takhmeenYear: string, itsNo: string, fullName: string, sabeelNo: string, mobile: string, email: string, takhmeenAmount: float, due: float}>>
+     *   Keyed by the requested ITS No.
+     */
+    public function getHoobDueReports(array $form, array $itsNos): array
+    {
+        $this->assertLoggedIn();
+
+        $requests = [];
+        foreach ($itsNos as $i => $itsNo) {
+            $fields = $form;
+            $fields['ctl00$ctl00$JamaatContent$MainContent$txtitsno'] = (string) $itsNo;
+            $fields['ctl00$ctl00$JamaatContent$MainContent$ButtonSearch'] = 'Search';
+
+            $requests[$i] = [
+                'method' => 'POST',
+                'url' => $this->baseUrl . '/Jamaat/HoobOutstandingvb.aspx',
+                'postFields' => $fields,
+            ];
         }
 
-        if (!preg_match('/<tbody>(.*?)<\/tbody>/is', $searchResp['body'], $tbodyMatch)) {
+        $reports = [];
+        foreach ($this->curlMany($requests) as $i => $resp) {
+            if ($resp['status'] !== 200) {
+                throw new \RuntimeException("HoobOutstandingvb.aspx search failed with HTTP {$resp['status']}.");
+            }
+
+            $reports[(string) $itsNos[$i]] = $this->parseHoobDueRows($resp['body']);
+        }
+
+        return $reports;
+    }
+
+    /**
+     * @return array<int, array{hoobName: string, takhmeenYear: string, itsNo: string, fullName: string, sabeelNo: string, mobile: string, email: string, takhmeenAmount: float, due: float}>
+     */
+    private function parseHoobDueRows(string $html): array
+    {
+        if (!preg_match('/<tbody>(.*?)<\/tbody>/is', $html, $tbodyMatch)) {
             return [];
         }
 
@@ -696,6 +845,147 @@ class JamaatOnlineClient
     }
 
     /**
+     * Runs many independent authenticated requests in parallel, at most
+     * $maxConcurrency at a time, with the same transient-failure retries as
+     * curl(). Used to fan out the per-member report lookups instead of paying
+     * one round-trip each in series.
+     *
+     * Response cookies are intentionally NOT written back to the cookie jar
+     * here (see makeHandle()): concurrent handles sharing one jar would race
+     * on it, and every request routed through this method is a read-only
+     * query made with the session cookie login() already stored.
+     *
+     * @param array<int, array{method: string, url: string, postFields?: array<string, string>|null, extraHeaders?: string[], rawBody?: string|null}> $requests
+     * @return array<int, array{status: int, body: string}> Same keys as $requests.
+     */
+    public function curlMany(array $requests, int $maxConcurrency = 6): array
+    {
+        if ($requests === []) {
+            return [];
+        }
+
+        $multi = curl_multi_init();
+        $results = [];
+        $queue = array_keys($requests);
+        $handles = [];  // request index => CurlHandle
+        $attempts = []; // request index => attempts made
+
+        $fill = function () use (&$queue, &$handles, &$attempts, $requests, $multi, $maxConcurrency): void {
+            while ($queue !== [] && count($handles) < $maxConcurrency) {
+                $i = array_shift($queue);
+                $req = $requests[$i];
+                $attempts[$i] = ($attempts[$i] ?? 0) + 1;
+                $ch = $this->makeHandle(
+                    $req['method'],
+                    $req['url'],
+                    $req['postFields'] ?? null,
+                    $req['extraHeaders'] ?? [],
+                    $req['rawBody'] ?? null,
+                    false
+                );
+                curl_multi_add_handle($multi, $ch);
+                $handles[$i] = $ch;
+            }
+        };
+
+        $fill();
+        do {
+            do {
+                $mrc = curl_multi_exec($multi, $running);
+            } while ($mrc === CURLM_CALL_MULTI_PERFORM);
+
+            while (($info = curl_multi_info_read($multi)) !== false) {
+                $ch = $info['handle'];
+                $i = array_search($ch, $handles, true);
+                $errno = $info['result'];
+                $body = curl_multi_getcontent($ch);
+                $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                $error = $errno !== CURLE_OK ? curl_error($ch) : '';
+                curl_multi_remove_handle($multi, $ch);
+                unset($handles[$i], $ch);
+
+                $transient = $errno !== CURLE_OK || $status >= 500 || $status === 429;
+                if ($transient && $attempts[$i] < self::HTTP_MAX_ATTEMPTS) {
+                    $queue[] = $i;
+                } elseif ($errno !== CURLE_OK) {
+                    foreach ($handles as $pending) {
+                        curl_multi_remove_handle($multi, $pending);
+                    }
+                    unset($multi);
+
+                    throw new \RuntimeException("cURL request to {$requests[$i]['url']} failed after {$attempts[$i]} attempt(s): $error");
+                } else {
+                    $results[$i] = ['status' => $status, 'body' => $body];
+                }
+            }
+
+            $fill();
+            if ($running > 0 && curl_multi_select($multi, 1.0) === -1) {
+                usleep(100_000);
+            }
+        } while ($running > 0 || $handles !== [] || $queue !== []);
+
+        // curl_multi_close() is deprecated as of PHP 8.5, like curl_close().
+        unset($multi);
+
+        ksort($results);
+
+        return $results;
+    }
+
+    /**
+     * Builds one cURL handle for an authenticated request. Cookie writes are
+     * opt-in: curlMany() runs several handles against the same jar at once,
+     * so only the serial curl() path persists response cookies.
+     *
+     * @param array<string, string>|null $postFields
+     * @param string[] $extraHeaders
+     */
+    private function makeHandle(
+        string $method,
+        string $url,
+        ?array $postFields,
+        array $extraHeaders,
+        ?string $rawBody,
+        bool $persistCookies
+    ): \CurlHandle {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_COOKIEFILE => $this->cookieJar,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_USERAGENT => 'Mozilla/5.0 (jamaat-pledge-report)',
+            CURLOPT_TIMEOUT => self::HTTP_TIMEOUT_SECONDS,
+            CURLOPT_CONNECTTIMEOUT => self::HTTP_CONNECT_TIMEOUT_SECONDS,
+            CURLOPT_LOW_SPEED_LIMIT => self::HTTP_STALL_BYTES_PER_SECOND,
+            CURLOPT_LOW_SPEED_TIME => self::HTTP_STALL_SECONDS,
+            CURLOPT_HTTPHEADER => $extraHeaders,
+        ]);
+        if ($persistCookies) {
+            curl_setopt($ch, CURLOPT_COOKIEJAR, $this->cookieJar);
+        }
+
+        // Local XAMPP installs commonly ship without a CA bundle wired up.
+        // If we've vendored one for local dev, use it; production LAMP hosts
+        // normally have valid system CA certs already, so this is a no-op there.
+        $localCaBundle = __DIR__ . '/../config/cacert.pem';
+        if (is_file($localCaBundle)) {
+            curl_setopt($ch, CURLOPT_CAINFO, $localCaBundle);
+        }
+
+        if ($method === 'POST') {
+            curl_setopt($ch, CURLOPT_POST, true);
+            if ($rawBody !== null) {
+                curl_setopt($ch, CURLOPT_POSTFIELDS, $rawBody);
+            } elseif ($postFields !== null) {
+                curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($postFields));
+            }
+        }
+
+        return $ch;
+    }
+
+    /**
      * @param array<string, string>|null $postFields
      * @param string[] $extraHeaders
      * @return array{status: int, body: string}
@@ -703,37 +993,7 @@ class JamaatOnlineClient
     private function curl(string $method, string $url, ?array $postFields = null, array $extraHeaders = [], ?string $rawBody = null): array
     {
         for ($attempt = 1; ; $attempt++) {
-            $ch = curl_init($url);
-            curl_setopt_array($ch, [
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_COOKIEJAR => $this->cookieJar,
-                CURLOPT_COOKIEFILE => $this->cookieJar,
-                CURLOPT_FOLLOWLOCATION => false,
-                CURLOPT_USERAGENT => 'Mozilla/5.0 (jamaat-pledge-report)',
-                CURLOPT_TIMEOUT => self::HTTP_TIMEOUT_SECONDS,
-                CURLOPT_CONNECTTIMEOUT => self::HTTP_CONNECT_TIMEOUT_SECONDS,
-                CURLOPT_LOW_SPEED_LIMIT => self::HTTP_STALL_BYTES_PER_SECOND,
-                CURLOPT_LOW_SPEED_TIME => self::HTTP_STALL_SECONDS,
-                CURLOPT_HTTPHEADER => $extraHeaders,
-            ]);
-
-            // Local XAMPP installs commonly ship without a CA bundle wired up.
-            // If we've vendored one for local dev, use it; production LAMP hosts
-            // normally have valid system CA certs already, so this is a no-op there.
-            $localCaBundle = __DIR__ . '/../config/cacert.pem';
-            if (is_file($localCaBundle)) {
-                curl_setopt($ch, CURLOPT_CAINFO, $localCaBundle);
-            }
-
-            if ($method === 'POST') {
-                curl_setopt($ch, CURLOPT_POST, true);
-                if ($rawBody !== null) {
-                    curl_setopt($ch, CURLOPT_POSTFIELDS, $rawBody);
-                } elseif ($postFields !== null) {
-                    curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($postFields));
-                }
-            }
-
+            $ch = $this->makeHandle($method, $url, $postFields, $extraHeaders, $rawBody, true);
             $body = curl_exec($ch);
             $error = $body === false ? curl_error($ch) : '';
             $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
