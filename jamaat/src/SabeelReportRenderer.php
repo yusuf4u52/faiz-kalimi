@@ -143,7 +143,7 @@ final class SabeelReportRenderer
     th { background: #f2f2f2; }
     td.right, th.right { text-align: right; }
     td.pay, th.pay { text-align: center; white-space: nowrap; }
-    a.pay-link { background: #14532d; border-radius: 4px; color: #fff; display: inline-block; font-size: 10px; font-weight: bold; padding: 3px 10px; text-decoration: none; }
+    a.pay-link { background: #14532d; border-radius: 4px; color: #fff; cursor: pointer; display: inline-block; font-size: 10px; font-weight: bold; padding: 3px 10px; text-decoration: none; }
     .meta { margin-top: 12px; }
     .meta td { border: none; padding: 2px 8px 2px 0; }
     tfoot td { font-weight: bold; border-top: 2px solid #333; }
