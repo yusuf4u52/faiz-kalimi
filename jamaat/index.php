@@ -431,7 +431,8 @@ if ($selectedSabeel !== null) {
     if ($viewedReport !== null) {
         $renderer = new SabeelReportRenderer(
             $reportConfig['org_name'] ?? 'Jamaat',
-            $reportConfig['currency_symbol'] ?? 'Rs. '
+            $reportConfig['currency_symbol'] ?? 'Rs. ',
+            is_array($reportConfig['upi'] ?? null) ? $reportConfig['upi'] : []
         );
         // PDF (via Dompdf) is only used for the emailed statement; this page
         // prints straight from the rendered HTML instead.

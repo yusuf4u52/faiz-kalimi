@@ -20,6 +20,19 @@ return [
         'org_name' => 'Jamaat',
         // Avoid the Rupee sign glyph (₹) — not reliably covered by Dompdf's bundled fonts.
         'currency_symbol' => 'Rs. ',
+        // UPI Pay buttons on the web statement (index.php; the emailed PDF has none).
+        // Each value is a VPA; '' hides that button. Hoob entries are matched
+        // against the Hoob name ignoring case, spacing and punctuation, so add
+        // spelling variants as separate keys. There is no payee-name (`pn`)
+        // parameter: UPI apps show the name registered against the VPA.
+        'upi' => [
+            'sabeel' => '',
+            'faiz' => '',
+            'madresa' => '',
+            'hoob' => [
+                // 'annual niyaz' => 'example@ybl',
+            ],
+        ],
     ],
     // Admin allowlist for index.php (the only jamaat/ file served over HTTP —
     // see .htaccess). No separate login here: index.php reads the SAME PHP
