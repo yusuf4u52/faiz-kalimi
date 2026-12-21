@@ -21,6 +21,8 @@ return [
         // Avoid the Rupee sign glyph (₹) — not reliably covered by Dompdf's bundled fonts.
         'currency_symbol' => 'Rs. ',
         // UPI Pay buttons on the web statement (index.php; the emailed PDF has none).
+        // On a phone the button opens the UPI app; on a laptop, where there is
+        // no UPI app, it shows a QR code to scan with the phone instead.
         // Each value is a VPA; '' hides that button. Hoob entries are matched
         // against the Hoob name ignoring case, spacing and punctuation, so add
         // spelling variants as separate keys. There is no payee-name (`pn`)

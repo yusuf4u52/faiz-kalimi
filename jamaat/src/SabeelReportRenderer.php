@@ -20,6 +20,9 @@ final class SabeelReportRenderer
      *   Hoob name. An empty array disables the Pay buttons entirely (e.g. for
      *   the emailed PDF, where the links would not be tappable anyway).
      */
+    /** Set while rendering whenever a Pay link is emitted (see payCell). */
+    private bool $hasPayLinks = false;
+
     public function __construct(
         private string $orgName,
         private string $currencySymbol,
@@ -123,6 +126,7 @@ final class SabeelReportRenderer
             ? $this->payCell($faizUpiId, $report['faizDue'], 'Sabeel ' . $sabeelNoRaw . ' - FMB')
             : '';
         $generatedOn = $this->esc($generatedOn);
+        $payScripts = $this->hasPayLinks ? $this->payScripts() : '';
 
         return <<<HTML
 <!DOCTYPE html>
@@ -146,6 +150,16 @@ final class SabeelReportRenderer
     .grand-total { margin-top: 20px; font-size: 14px; }
     .grand-total table { margin-top: 6px; }
     .footer { margin-top: 24px; color: #888; font-size: 10px; }
+    .pay-qr-overlay { align-items: center; background: rgba(17, 24, 39, .55); bottom: 0; display: none; justify-content: center; left: 0; padding: 16px; position: fixed; right: 0; top: 0; z-index: 1000; }
+    .pay-qr-overlay.open { display: flex; }
+    .pay-qr-card { background: #fff; border-radius: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, .3); max-width: 320px; padding: 20px; text-align: center; width: 100%; }
+    .pay-qr-card h3 { font-size: 15px; margin: 0 0 4px; }
+    .pay-qr-amount { font-size: 18px; font-weight: bold; }
+    .pay-qr-code { margin: 10px 0; }
+    .pay-qr-code svg { display: block; height: auto; margin: 0 auto; max-width: 100%; width: 220px; }
+    .pay-qr-upi { color: #555; font-size: 11px; word-break: break-all; }
+    .pay-qr-hint { color: #666; font-size: 11px; margin: 10px 0 0; }
+    .pay-qr-close { background: #14532d; border: 0; border-radius: 4px; color: #fff; margin-top: 12px; padding: 6px 18px; }
 </style>
 </head>
 <body>
@@ -192,6 +206,7 @@ final class SabeelReportRenderer
     </div>
 
     <div class="footer">Generated on {$generatedOn}. This is a system-generated statement; please contact the jamaat office for any queries.</div>
+    {$payScripts}
 </body>
 </html>
 HTML;
@@ -263,8 +278,10 @@ HTML;
 
     /**
      * Renders the Pay cell for a line: a UPI deep link that opens the payer's
-     * UPI app with the amount pre-filled. Empty when the line has no VPA
-     * configured or nothing is payable (paid up or an advance).
+     * UPI app with the amount pre-filled. On a laptop/desktop, where there is
+     * no UPI app, the inlined script turns it into a button that shows the
+     * same link as a scannable QR code (see payScripts). Empty when the line
+     * has no VPA configured or nothing is payable (paid up or an advance).
      */
     private function payCell(?string $upiId, float $amount, string $note): string
     {
@@ -272,10 +289,110 @@ HTML;
             return '<td class="pay"></td>';
         }
 
+        $this->hasPayLinks = true;
+
         $href = $this->esc($this->upiPayLink($upiId, $amount, $note));
         $title = $this->esc($note);
 
-        return '<td class="pay"><a class="pay-link" href="' . $href . '" target="_top" rel="noopener" title="' . $title . '">Pay</a></td>';
+        return '<td class="pay"><a class="pay-link" href="' . $href . '" data-upi="' . $href . '" target="_top" rel="noopener" title="' . $title . '">Pay</a></td>';
+    }
+
+    /**
+     * The QR code shown when Pay is clicked on a device without a UPI app.
+     * Phones/tablets (coarse pointer) keep the plain upi:// link. The QR
+     * generator is inlined from assets/qrcode.min.js rather than loaded from a
+     * CDN so the statement keeps working offline; it is only emitted when a
+     * Pay link is actually on the page (never for the emailed PDF).
+     */
+    private function payScripts(): string
+    {
+        $libraryPath = __DIR__ . '/../assets/qrcode.min.js';
+        $library = is_file($libraryPath) ? (string) file_get_contents($libraryPath) : '';
+        if ($library === '') {
+            return '';
+        }
+
+        return '<script>' . $library . '</script>' . "\n" . <<<'HTML'
+<script>
+(function () {
+    var links = document.querySelectorAll('a.pay-link');
+    if (!links.length || typeof qrcode === 'undefined' || !window.matchMedia) {
+        return;
+    }
+    // Phones and tablets have a UPI app to open the upi:// link; laptops and
+    // desktops don't, so there we show a QR code to scan with the phone.
+    if (window.matchMedia('(pointer: coarse)').matches) {
+        return;
+    }
+
+    qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+
+    var overlay = document.createElement('div');
+    overlay.className = 'pay-qr-overlay';
+    overlay.innerHTML = '<div class="pay-qr-card" role="dialog" aria-modal="true" aria-label="UPI payment QR code">'
+        + '<h3>Scan to pay</h3>'
+        + '<div class="pay-qr-amount"></div>'
+        + '<div class="pay-qr-code"></div>'
+        + '<div class="pay-qr-upi"></div>'
+        + '<p class="pay-qr-hint">Open any UPI app on your phone and scan this code.</p>'
+        + '<button type="button" class="pay-qr-close">Close</button>'
+        + '</div>';
+    document.body.appendChild(overlay);
+
+    var amountEl = overlay.querySelector('.pay-qr-amount');
+    var codeEl = overlay.querySelector('.pay-qr-code');
+    var upiEl = overlay.querySelector('.pay-qr-upi');
+
+    function close() {
+        overlay.classList.remove('open');
+    }
+
+    function open(link) {
+        var href = link.getAttribute('data-upi') || '';
+        var params = {};
+        (href.split('?')[1] || '').split('&').forEach(function (pair) {
+            var bits = pair.split('=');
+            if (bits[0]) {
+                params[decodeURIComponent(bits[0])] = decodeURIComponent(bits[1] || '');
+            }
+        });
+
+        var qr = qrcode(0, 'M');
+        qr.addData(href);
+        qr.make();
+        codeEl.innerHTML = qr.createSvgTag(4, 8);
+
+        amountEl.textContent = params.am ? 'Rs. ' + params.am : '';
+        upiEl.textContent = params.pa || '';
+        overlay.classList.add('open');
+    }
+
+    overlay.addEventListener('click', function (ev) {
+        if (ev.target === overlay) { close(); }
+    });
+    overlay.querySelector('.pay-qr-close').addEventListener('click', close);
+    document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape') { close(); }
+    });
+
+    Array.prototype.forEach.call(links, function (link) {
+        link.removeAttribute('href');
+        link.setAttribute('role', 'button');
+        link.setAttribute('tabindex', '0');
+        link.addEventListener('click', function (ev) {
+            ev.preventDefault();
+            open(link);
+        });
+        link.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Enter' || ev.key === ' ') {
+                ev.preventDefault();
+                open(link);
+            }
+        });
+    });
+})();
+</script>
+HTML;
     }
 
     /**
