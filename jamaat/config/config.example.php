@@ -21,12 +21,12 @@ return [
         // Avoid the Rupee sign glyph (₹) — not reliably covered by Dompdf's bundled fonts.
         'currency_symbol' => 'Rs. ',
     ],
-    // Gates index.php (the only reporting/ file served over HTTP — see
-    // .htaccess). No separate login here: index.php reads the SAME PHP
+    // Admin allowlist for index.php (the only jamaat/ file served over HTTP —
+    // see .htaccess). No separate login here: index.php reads the SAME PHP
     // session fmb/index.php's Google Sign-In already sets (same domain,
-    // cookie path '/', so the session is already shared) and just checks
-    // $_SESSION['email'] against this allowlist. Log in via /fmb/index.php
-    // first if you're not already signed in there.
+    // cookie path '/', so the session is already shared). Every logged-in
+    // user sees their own Sabeel statement; only emails in this list can
+    // search any Sabeel. Log in via /fmb/index.php first if needed.
     'access' => [
         'allowed_emails' => [
             'yusuf4u52@gmail.com',

@@ -35,19 +35,6 @@ function clear_login_session(): void
 	session_destroy();
 }
 
-/**
- * Only same-site absolute paths (leading single '/') are accepted as a
- * post-login redirect target, so a crafted ?next= can't send a user off-site
- * (protocol-relative '//host/...') or inject extra header lines ('\r\n').
- */
-function sanitize_local_redirect(?string $path): ?string
-{
-	if ($path === null || $path === '' || !preg_match('#^/(?!/|\\\\)[^\r\n]*$#', $path)) {
-		return null;
-	}
-	return $path;
-}
-
 /***********************************************
   Make an API request on behalf of a user. In
   this case we need to have a valid OAuth 2.0
@@ -86,22 +73,32 @@ Google account, silently logging the victim in as
 someone else.
  *************************************************/
 if (isset($_GET['code'])) {
+	$state = (string) ($_GET['state'] ?? '');
 	$expectedState = $_SESSION['oauth2state'] ?? null;
 	unset($_SESSION['oauth2state']);
 
-	if ($expectedState === null || !isset($_GET['state']) || !hash_equals($expectedState, (string) $_GET['state'])) {
-		header('Location: ' . $redirect_uri . '?status=' . rawurlencode('Login request could not be verified. Please try again.'));
+	// Restore the post-login target from the state half before the CSRF check,
+	// so every redirect below (success or failure) can carry it forward.
+	$nextFromState = decode_oauth_next($state);
+	if ($nextFromState !== null) {
+		$_SESSION['post_login_redirect'] = $nextFromState;
+	}
+	$pendingNext = $_SESSION['post_login_redirect'] ?? null;
+
+	$stateRandom = explode('|', $state, 2)[0];
+	if ($expectedState === null || $state === '' || !hash_equals($expectedState, $stateRandom)) {
+		header('Location: ' . with_next_param($redirect_uri . '?status=' . rawurlencode('Login request could not be verified. Please try again.'), $pendingNext));
 		exit;
 	}
 
 	try {
 		$client->authenticate($_GET['code']);
 		$_SESSION['access_token'] = $client->getAccessToken();
-		header('Location: ' . $redirect_uri);
+		header('Location: ' . with_next_param($redirect_uri, $pendingNext));
 		exit;
 	} catch (Exception $e) {
 		error_log('[index.php] OAuth code exchange failed: ' . $e->getMessage());
-		header('Location: ' . $redirect_uri . '?status=' . rawurlencode('Login failed. Please try again.'));
+		header('Location: ' . with_next_param($redirect_uri . '?status=' . rawurlencode('Login failed. Please try again.'), $pendingNext));
 		exit;
 	}
 }
@@ -110,7 +107,10 @@ if (isset($_GET['code'])) {
 // only echoes back 'code' and 'state', not our own query params), and reused
 // as-is when an existing, still-valid token skips the round-trip entirely.
 if (isset($_GET['next'])) {
-	$_SESSION['post_login_redirect'] = sanitize_local_redirect($_GET['next']);
+	$requestedNext = sanitize_local_redirect((string) $_GET['next']);
+	if ($requestedNext !== null) {
+		$_SESSION['post_login_redirect'] = $requestedNext;
+	}
 }
 
 /************************************************
@@ -124,17 +124,13 @@ if (isset($_SESSION['access_token']) && $_SESSION['access_token']) {
 		// user was trying to reach, so carry it through the redirect in the URL.
 		$pendingNext = $_SESSION['post_login_redirect'] ?? null;
 		clear_login_session();
-		$expiredUrl = $redirect_uri . '?status=' . rawurlencode('Session expired. Please login again.');
-		if ($pendingNext !== null) {
-			$expiredUrl .= '&next=' . rawurlencode($pendingNext);
-		}
-		header('Location: ' . $expiredUrl);
+		header('Location: ' . with_next_param($redirect_uri . '?status=' . rawurlencode('Session expired. Please login again.'), $pendingNext));
 		exit;
 	}
 } else {
 	$oauthState = bin2hex(random_bytes(16));
 	$_SESSION['oauth2state'] = $oauthState;
-	$client->setState($oauthState);
+	$client->setState(encode_oauth_state($oauthState, $_SESSION['post_login_redirect'] ?? null));
 	$authUrl = $client->createAuthUrl();
 }
 
@@ -191,8 +187,9 @@ if (isset($authUrl) || isset($_GET['status'])) {
 		exit;
 	} catch (Exception $e) {
 		error_log('[index.php] userinfo lookup failed: ' . $e->getMessage());
+		$pendingNext = $_SESSION['post_login_redirect'] ?? null;
 		clear_login_session();
-		header('Location: ' . $redirect_uri . '?status=' . rawurlencode('Session expired. Please login again.'));
+		header('Location: ' . with_next_param($redirect_uri . '?status=' . rawurlencode('Session expired. Please login again.'), $pendingNext));
 		exit;
 	}
 }

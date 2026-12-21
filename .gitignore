@@ -9,9 +9,9 @@ vendor
 *.csv
 *.sql
 
-# reporting module
-reporting/config/config.php
-reporting/config/cacert.pem
-reporting/output/*.pdf
-reporting/cache/
+# jamaat report module
+jamaat/config/config.php
+jamaat/config/cacert.pem
+jamaat/output/*.pdf
+jamaat/cache/
 *.log

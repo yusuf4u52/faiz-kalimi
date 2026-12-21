@@ -160,6 +160,58 @@ function is_valid_mobile(string $mobile): bool
     return (bool) preg_match('/^[0-9]{10}$/', $mobile);
 }
 
+// --- Post-login redirect (?next=) helpers --------------------------------
+
+/**
+ * Only same-site absolute paths (leading single '/') are accepted as a
+ * post-login redirect target, so a crafted ?next= can't send a user off-site
+ * (protocol-relative '//host/...') or inject extra header lines ('\r\n').
+ */
+function sanitize_local_redirect(?string $path): ?string
+{
+    if ($path === null || $path === '' || !preg_match('#^/(?!/|\\\\)[^\r\n]*$#', $path)) {
+        return null;
+    }
+    return $path;
+}
+
+/**
+ * Google's OAuth callback only echoes back 'code' and 'state', so the state
+ * value is the one carrier for ?next that is guaranteed to survive the
+ * round-trip. The random half stays in the session for the login-CSRF check;
+ * the second half is the (already validated) post-login target.
+ */
+function encode_oauth_state(string $random, ?string $next): string
+{
+    if ($next === null) {
+        return $random;
+    }
+    return $random . '|' . rtrim(strtr(base64_encode($next), '+/', '-_'), '=');
+}
+
+/** Recover the post-login target from an OAuth state value (null if absent/invalid). */
+function decode_oauth_next(string $state): ?string
+{
+    $pos = strpos($state, '|');
+    if ($pos === false) {
+        return null;
+    }
+    $decoded = base64_decode(strtr(substr($state, $pos + 1), '-_', '+/'), true);
+    if ($decoded === false) {
+        return null;
+    }
+    return sanitize_local_redirect($decoded);
+}
+
+/** Append ?next= to a local URL without clobbering an existing query string. */
+function with_next_param(string $url, ?string $next): string
+{
+    if ($next === null) {
+        return $url;
+    }
+    return $url . (str_contains($url, '?') ? '&' : '?') . 'next=' . rawurlencode($next);
+}
+
 // --- Centralised nav/feature permission lists ---------------------------
 // These were previously copy-pasted as literal in_array(...) arrays
 // throughout navbar.php (and would drift out of sync with each other).

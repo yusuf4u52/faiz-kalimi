@@ -15,7 +15,7 @@
     },
     "autoload": {
         "psr-4": {
-            "JamaatReport\\": "reporting/src/"
+            "JamaatReport\\": "jamaat/src/"
         }
     },
     "scripts": {

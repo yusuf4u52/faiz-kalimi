@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 // Cron entrypoint: snapshots the jamaat-wide (not Sabeel-specific) JamaatOnline
-// lookups reporting/index.php needs for every report to a local JSON file, so
+// lookups jamaat/index.php needs for every report to a local JSON file, so
 // a "Generate PDF" click doesn't have to re-scrape ~1180 Sabeel due lines, the
 // full member roster, and the whole Madresa roster/fee report from scratch on
 // every single request. Only the four bulk, already-whole-jamaat-in-one-call
@@ -13,7 +13,7 @@ declare(strict_types=1);
 // handful of already-bulk endpoints below.
 //
 // Suggested crontab (every 5 minutes):
-//   */5 * * * * php /path/to/reporting/scripts/refresh_cache.php >> /path/to/reporting/cache/refresh.log 2>&1
+//   */5 * * * * php /path/to/jamaat/scripts/refresh_cache.php >> /path/to/jamaat/cache/refresh.log 2>&1
 //
 // Usage: php scripts/refresh_cache.php
 

@@ -4,7 +4,13 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 
 include('connection.php');
+require_once('helpers.php');
 require_once('libraries/Google/autoload.php');
+
+// Remember ?next= across the Google round-trip; honored after login below.
+if (isset($_GET['next'])) {
+    $_SESSION['post_login_redirect'] = sanitize_local_redirect((string) $_GET['next']);
+}
 
 /*******************************************
 Make an API request on behalf of a user. In
@@ -68,6 +74,9 @@ if (isset($authUrl)) {
 
     $_SESSION['fromLogin'] = "true";
     $_SESSION['email'] = $user->email;
-    header('Location: index.php');
+
+    $next = $_SESSION['post_login_redirect'] ?? null;
+    unset($_SESSION['post_login_redirect']);
+    header('Location: ' . ($next ?? 'index.php'));
     exit;
 }
