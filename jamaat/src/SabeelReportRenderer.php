@@ -288,7 +288,8 @@ HTML;
         $query = http_build_query([
             'pa' => $upiId,
             'cu' => 'INR',
-            'am' => number_format($amount, 2, '.', ''),
+            // UPI apps accept a whole-rupee amount; no decimal point, rounded down.
+            'am' => (string) (int) floor($amount),
             // UPI's note field is limited to 50 characters.
             'tn' => mb_substr($note, 0, 50),
         ], '', '&', PHP_QUERY_RFC3986);
