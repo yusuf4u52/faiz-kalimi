@@ -45,7 +45,7 @@ final class SabeelReportRenderer
      *     hoobTotal: float,
      *     madresaLines: array<int, array{studentName: string, standard: string, due: float}>,
      *     madresaTotal: float,
-     *     grandTotal: float
+     *     grandTotal: float  Sabeel (till year-end) + Faiz + Hoob + Madresa.
      * } $report
      */
     public function render(array $report, string $fiscalYearLabel, string $generatedOn): string
@@ -201,7 +201,7 @@ final class SabeelReportRenderer
 
     <div class="grand-total">
         <table>
-            <tr><td><strong>Grand Total</strong></td><td class="right"><strong>{$grandTotal}</strong></td></tr>
+            <tr><td><strong>Grand Total (Till Year-End)</strong></td><td class="right"><strong>{$grandTotal}</strong></td></tr>
         </table>
     </div>
 

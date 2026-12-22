@@ -49,7 +49,7 @@ final class SabeelReportBuilder
      *     hoobTotal: float,
      *     madresaLines: array<int, array{studentName: string, standard: string, due: float}>,
      *     madresaTotal: float,
-     *     grandTotal: float
+     *     grandTotal: float  Sabeel (till year-end) + Faiz + Hoob + Madresa.
      * }>
      */
     public function buildFromDueRows(
@@ -160,7 +160,12 @@ final class SabeelReportBuilder
             );
             $report['madresaTotal'] = array_sum(array_column($madresaRows, 'totalDue'));
 
-            $report['grandTotal'] = $report['sabeelTotal'] + $report['faizDue'] + $report['hoobTotal'] + $report['madresaTotal'];
+            // The Sabeel figure is projected through fiscal year-end (House
+            // Sabeel keeps accruing monthly), so the grand total reflects what
+            // will be owed by year-end, not just what is billed today. Faiz,
+            // Hoob and Madresa are already annual amounts, so they need no
+            // projection.
+            $report['grandTotal'] = $report['sabeelTotalTillYearEnd'] + $report['faizDue'] + $report['hoobTotal'] + $report['madresaTotal'];
         }
         unset($report);
 
