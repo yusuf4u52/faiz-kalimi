@@ -49,9 +49,6 @@ $client->setRedirectUri($redirect_uri);
 $client->addScope("email");
 $client->addScope("profile");
 
-$client->setAccessType('offline');
-$client->setPrompt('consent');
-
 /************************************************
 When we create the service here, we pass the
 client to it. The client then queries the service
@@ -132,6 +129,14 @@ if (isset($_SESSION['access_token']) && $_SESSION['access_token']) {
 	$_SESSION['oauth2state'] = $oauthState;
 	$client->setState(encode_oauth_state($oauthState, $_SESSION['post_login_redirect'] ?? null));
 	$authUrl = $client->createAuthUrl();
+}
+
+// Arriving with a post-login target (e.g. from /jamaat/index.php) means the
+// user already clicked "Continue with Google": skip this intermediate page and
+// go straight to Google. Error states (?status=) still render below.
+if (isset($authUrl) && isset($_GET['next']) && !isset($_GET['status'])) {
+	header('Location: ' . $authUrl);
+	exit;
 }
 
 if (isset($authUrl) || isset($_GET['status'])) {
