@@ -54,13 +54,14 @@ function jamaat_render_head(string $title, string $bodyClass): void
 {
     $css = <<<'CSS'
 :root {
-    --jamaat-green: #14532d;
-    --jamaat-green-2: #1f6b3d;
-    --jamaat-green-dark: #0b2f1a;
-    --jamaat-gold: #c58b1b;
-    --jamaat-cream: #f7f4ec;
+    --jamaat-primary: #3d7373;
+    --jamaat-primary-2: #5b8f8b;
+    --jamaat-primary-dark: #2b5252;
+    --jamaat-accent: #c36d29;
+    --jamaat-surface: #f2f6f5;
     --jamaat-ink: #1f2937;
-    --jamaat-line: #ded5c4;
+    --jamaat-line: #a6bfb8;
+    --jamaat-focus: #1d4ed8;
 }
 
 body {
@@ -68,38 +69,43 @@ body {
     display: flex;
     flex-direction: column;
     color: var(--jamaat-ink);
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-family: "Source Sans 3", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
 body.jamaat-login {
     background:
-        radial-gradient(1100px 550px at 50% -10%, rgba(255, 255, 255, .14), transparent 60%),
-        linear-gradient(160deg, var(--jamaat-green-2) 0%, var(--jamaat-green) 45%, var(--jamaat-green-dark) 100%);
+        radial-gradient(1100px 550px at 50% -10%, rgba(255, 255, 255, .16), transparent 60%),
+        linear-gradient(160deg, var(--jamaat-primary-2) 0%, var(--jamaat-primary) 45%, var(--jamaat-primary-dark) 100%);
 }
 
 body.jamaat-app {
-    background: var(--jamaat-cream);
+    background: var(--jamaat-surface);
 }
 
 .jamaat-main { flex: 1 0 auto; }
 
-h1, h2, h3, h4 { font-family: Georgia, "Times New Roman", serif; }
+h1, h2, h3, h4 { font-family: "Alice", Georgia, "Times New Roman", serif; }
+
+:focus-visible {
+    outline: 3px solid var(--jamaat-focus);
+    outline-offset: 3px;
+}
 
 .jamaat-card {
     background: #fff;
     border: 1px solid var(--jamaat-line);
     border-radius: .85rem;
-    box-shadow: 0 1rem 2.5rem rgba(12, 40, 22, .18);
+    box-shadow: 0 1rem 2.5rem rgba(43, 82, 82, .18);
     overflow: hidden;
 }
 
-.jamaat-card-accent { border-top: 4px solid var(--jamaat-gold); }
+.jamaat-card-accent { border-top: 4px solid var(--jamaat-accent); }
 
 .jamaat-mark {
     align-items: center;
-    background: var(--jamaat-green);
+    background: var(--jamaat-primary);
     border-radius: 50%;
-    box-shadow: 0 0 0 .5rem rgba(20, 83, 45, .1);
+    box-shadow: 0 0 0 .5rem rgba(61, 115, 115, .12);
     color: #fff;
     display: grid;
     font-size: 1.6rem;
@@ -110,7 +116,7 @@ h1, h2, h3, h4 { font-family: Georgia, "Times New Roman", serif; }
 }
 
 .jamaat-eyebrow {
-    color: var(--jamaat-gold);
+    color: var(--jamaat-accent);
     font-size: .75rem;
     font-weight: 700;
     letter-spacing: .12em;
@@ -134,39 +140,39 @@ h1, h2, h3, h4 { font-family: Georgia, "Times New Roman", serif; }
 }
 
 .btn-jamaat {
-    background: var(--jamaat-green);
-    border-color: var(--jamaat-green);
+    background: var(--jamaat-primary);
+    border-color: var(--jamaat-primary);
     color: #fff;
     font-weight: 600;
 }
 
 .btn-jamaat:hover,
 .btn-jamaat:focus {
-    background: var(--jamaat-green-dark);
-    border-color: var(--jamaat-green-dark);
+    background: var(--jamaat-primary-dark);
+    border-color: var(--jamaat-primary-dark);
     color: #fff;
 }
 
 .btn-jamaat:disabled {
-    background: var(--jamaat-green);
-    border-color: var(--jamaat-green);
+    background: var(--jamaat-primary);
+    border-color: var(--jamaat-primary);
     color: #fff;
     opacity: .75;
 }
 
 .jamaat-topbar {
-    background: linear-gradient(135deg, var(--jamaat-green-2), var(--jamaat-green) 55%, var(--jamaat-green-dark));
-    border-bottom: 4px solid var(--jamaat-gold);
+    background: linear-gradient(135deg, var(--jamaat-primary-2), var(--jamaat-primary) 55%, var(--jamaat-primary-dark));
+    border-bottom: 4px solid var(--jamaat-accent);
 }
 
-.jamaat-topbar .jamaat-eyebrow { color: #e7c979; }
+.jamaat-topbar .jamaat-eyebrow { color: #e9b98a; }
 
 .jamaat-user { color: rgba(255, 255, 255, .85); }
 
 .badge-soft {
-    background: #eef4ef;
-    border: 1px solid #cfe0d4;
-    color: var(--jamaat-green);
+    background: #eef4f3;
+    border: 1px solid #cfe0dd;
+    color: var(--jamaat-primary);
     font-weight: 600;
     padding: .45rem .65rem;
 }
@@ -180,7 +186,7 @@ h1, h2, h3, h4 { font-family: Georgia, "Times New Roman", serif; }
     width: 100%;
 }
 
-.jamaat-empty-icon { color: var(--jamaat-gold); font-size: 2.25rem; }
+.jamaat-empty-icon { color: var(--jamaat-accent); font-size: 2.25rem; }
 
 .jamaat-footer { color: #6b7280; }
 
@@ -197,10 +203,13 @@ CSS;
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="robots" content="noindex, nofollow">
-        <meta name="theme-color" content="#14532d">
+        <meta name="theme-color" content="#3d7373">
         <title><?= e($title) ?></title>
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css">
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alice&family=Source+Sans+3:wght@400;600;700&display=swap">
         <style><?= $css ?></style>
     </head>
     <body class="<?= e($bodyClass) ?>">

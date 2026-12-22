@@ -134,20 +134,20 @@ final class SabeelReportRenderer
 <head>
 <meta charset="utf-8">
 <style>
-    body { font-family: DejaVu Sans, sans-serif; font-size: 12px; color: #222; }
-    h1 { font-size: 18px; margin-bottom: 0; }
-    h2 { font-size: 14px; margin: 20px 0 0; }
+    body { font-family: "Source Sans 3", DejaVu Sans, sans-serif; font-size: 12px; color: #222; }
+    h1 { color: #c36d29; font-family: "Alice", Georgia, serif; font-size: 18px; margin-bottom: 0; }
+    h2 { color: #c36d29; font-family: "Alice", Georgia, serif; font-size: 14px; margin: 20px 0 0; }
     .subtitle { color: #666; margin-top: 2px; }
     table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-    th, td { border: 1px solid #ccc; padding: 6px 8px; text-align: left; }
-    th { background: #f2f2f2; }
+    th, td { border: 1px solid #a6bfb8; padding: 6px 8px; text-align: left; }
+    th { background: #a6bfb8; color: #3d7373; }
     td.right, th.right { text-align: right; }
     td.pay, th.pay { text-align: center; white-space: nowrap; }
-    a.pay-link { background: #14532d; border-radius: 4px; color: #fff; cursor: pointer; display: inline-block; font-size: 10px; font-weight: bold; padding: 3px 10px; text-decoration: none; }
+    a.pay-link { background: #3d7373; border-radius: 4px; color: #fff; cursor: pointer; display: inline-block; font-size: 10px; font-weight: bold; padding: 3px 10px; text-decoration: none; }
     .meta { margin-top: 12px; }
     .meta td { border: none; padding: 2px 8px 2px 0; }
-    tfoot td { font-weight: bold; border-top: 2px solid #333; }
-    .grand-total { margin-top: 20px; font-size: 14px; }
+    tfoot td { font-weight: bold; border-top: 2px solid #3d7373; }
+    .grand-total { color: #c36d29; margin-top: 20px; font-size: 14px; }
     .grand-total table { margin-top: 6px; }
     .footer { margin-top: 24px; color: #888; font-size: 10px; }
     .pay-qr-overlay { align-items: center; background: rgba(17, 24, 39, .55); bottom: 0; display: none; justify-content: center; left: 0; padding: 16px; position: fixed; right: 0; top: 0; z-index: 1000; }
@@ -159,7 +159,7 @@ final class SabeelReportRenderer
     .pay-qr-code svg { display: block; height: auto; margin: 0 auto; max-width: 100%; width: 220px; }
     .pay-qr-upi { color: #555; font-size: 11px; word-break: break-all; }
     .pay-qr-hint { color: #666; font-size: 11px; margin: 10px 0 0; }
-    .pay-qr-close { background: #14532d; border: 0; border-radius: 4px; color: #fff; margin-top: 12px; padding: 6px 18px; }
+    .pay-qr-close { background: #3d7373; border: 0; border-radius: 4px; color: #fff; margin-top: 12px; padding: 6px 18px; }
 </style>
 </head>
 <body>
