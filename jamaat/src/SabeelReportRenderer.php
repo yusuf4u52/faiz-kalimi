@@ -12,13 +12,17 @@ final class SabeelReportRenderer
 {
     /**
      * @param array{
-     *     sabeel?: string,
-     *     faiz?: string,
-     *     madresa?: string,
-     *     hoob?: array<string, string>
-     * } $upiPayees VPA to collect each section; Hoob entries are matched on the
-     *   Hoob name. An empty array disables the Pay buttons entirely (e.g. for
-     *   the emailed PDF, where the links would not be tappable anyway).
+     *     sabeel?: mixed,
+     *     faiz?: mixed,
+     *     madresa?: mixed,
+     *     hoob?: array<string, mixed>
+     * } $upiPayees VPA/payee entries to collect each section; Hoob entries are
+     *   matched on the Hoob name. Each entry is an array
+     *   `['vpa' => '...@bank', 'payee_name' => 'Name', 'mc' => '5411']`
+     *   (mc optional). `payee_name` is sent as UPI's `pn` parameter and is
+     *   required before any Pay/QR buttons are emitted for that entry. An
+     *   empty array disables the Pay buttons entirely (e.g. for the emailed
+     *   PDF, where the links would not be tappable anyway).
      */
     /** Set while rendering whenever a Pay link is emitted (see payCell). */
     private bool $hasPayLinks = false;
@@ -53,8 +57,8 @@ final class SabeelReportRenderer
         $hof = $report['hof'];
 
         $sabeelNoRaw = $report['sabeelNo'];
-        $sabeelUpiId = (string) ($this->upiPayees['sabeel'] ?? '');
-        $showSabeelPay = $sabeelUpiId !== '';
+        $sabeelPayee = $this->sectionPayee('sabeel');
+        $showSabeelPay = $sabeelPayee !== null;
         $sabeelPayHeader = $showSabeelPay ? '<th class="pay">Pay</th>' : '';
         $sabeelPayTotalCell = $showSabeelPay ? '<td class="pay"></td>' : '';
 
@@ -68,7 +72,7 @@ final class SabeelReportRenderer
                 $this->esc($this->formatOutstanding($line['outstandingTillYearEnd'])),
                 $showSabeelPay
                     ? $this->payCell(
-                        $sabeelUpiId,
+                        $sabeelPayee,
                         $line['outstandingTillYearEnd'],
                         'Sabeel ' . $sabeelNoRaw . ' - ' . $line['sabeelType']
                     )
@@ -86,13 +90,14 @@ final class SabeelReportRenderer
                     $l['hoobName'],
                     self::formatHoobYear($l['takhmeenYear']),
                     $l['due'],
-                    $this->hoobUpiId($l['hoobName']),
+                    $this->hoobPayee($l['hoobName']),
                     'Sabeel ' . $sabeelNoRaw . ' - ' . $l['hoobName'] . ' - ' . self::formatHoobYearShort($l['takhmeenYear']),
                 ];
             }, $report['hoobLines']),
             $report['hoobTotal']
         );
 
+        $madresaPayee = $this->sectionPayee('madresa');
         $madresaSection = $this->renderLineItemsSection(
             'Madresa',
             'Student',
@@ -102,7 +107,7 @@ final class SabeelReportRenderer
                 $l['studentName'],
                 $l['standard'],
                 $l['due'],
-                (string) ($this->upiPayees['madresa'] ?? ''),
+                $madresaPayee,
                 'Sabeel ' . $sabeelNoRaw . ' - Madresa',
             ], $report['madresaLines']),
             $report['madresaTotal']
@@ -119,11 +124,11 @@ final class SabeelReportRenderer
         $faizCurrentDue = $this->esc($this->formatOutstanding($report['faizCurrentDue']));
         $faizTotalDue = $this->esc($this->formatOutstanding($report['faizDue']));
         $grandTotal = $this->esc($this->formatOutstanding($report['grandTotal']));
-        $faizUpiId = (string) ($this->upiPayees['faiz'] ?? '');
-        $showFaizPay = $faizUpiId !== '';
+        $faizPayee = $this->sectionPayee('faiz');
+        $showFaizPay = $faizPayee !== null;
         $faizPayHeader = $showFaizPay ? '<th class="pay">Pay</th>' : '';
         $faizPayCell = $showFaizPay
-            ? $this->payCell($faizUpiId, $report['faizDue'], 'Sabeel ' . $sabeelNoRaw . ' - FMB')
+            ? $this->payCell($faizPayee, $report['faizDue'], 'Sabeel ' . $sabeelNoRaw . ' - FMB')
             : '';
         $generatedOn = $this->esc($generatedOn);
         $payScripts = $this->hasPayLinks ? $this->payScripts() : '';
@@ -143,7 +148,8 @@ final class SabeelReportRenderer
     th { background: #a6bfb8; color: #3d7373; }
     td.right, th.right { text-align: right; }
     td.pay, th.pay { text-align: center; white-space: nowrap; }
-    a.pay-link { background: #3d7373; border-radius: 4px; color: #fff; cursor: pointer; display: inline-block; font-size: 10px; font-weight: bold; padding: 3px 10px; text-decoration: none; }
+    a.pay-link, button.pay-qr-btn { background: #3d7373; border: 0; border-radius: 4px; color: #fff; cursor: pointer; display: inline-block; font-family: inherit; font-size: 10px; font-weight: bold; padding: 3px 10px; text-decoration: none; }
+    button.pay-qr-btn { margin-left: 4px; }
     .meta { margin-top: 12px; }
     .meta td { border: none; padding: 2px 8px 2px 0; }
     tfoot td { font-weight: bold; border-top: 2px solid #3d7373; }
@@ -218,7 +224,7 @@ HTML;
      * (including its heading) simply doesn't appear for a HOF with nothing
      * pending in that category.
      *
-     * @param array<int, array{0: string, 1: string, 2: float, 3?: ?string, 4?: string}> $lines Each: [label, secondary column, due, UPI ID, UPI note].
+     * @param array<int, array{0: string, 1: string, 2: float, 3?: ?array, 4?: string}> $lines Each: [label, secondary column, due, resolved payee, UPI note].
      */
     private function renderLineItemsSection(
         string $heading,
@@ -234,7 +240,7 @@ HTML;
 
         $showPay = false;
         foreach ($lines as $line) {
-            if (($line[3] ?? '') !== '') {
+            if (is_array($line[3] ?? null)) {
                 $showPay = true;
                 break;
             }
@@ -278,31 +284,36 @@ HTML;
 
     /**
      * Renders the Pay cell for a line: a UPI deep link that opens the payer's
-     * UPI app with the amount pre-filled. On a laptop/desktop, where there is
-     * no UPI app, the inlined script turns it into a button that shows the
-     * same link as a scannable QR code (see payScripts). Empty when the line
-     * has no VPA configured or nothing is payable (paid up or an advance).
+     * UPI app with the amount pre-filled, plus a QR button showing the same
+     * link as a scannable QR code (see payScripts). Empty when the line has no
+     * resolved payee configured or nothing is payable (paid up or an advance).
+     *
+     * @param array{vpa: string, payee_name: string, mc: string}|null $payee
      */
-    private function payCell(?string $upiId, float $amount, string $note): string
+    private function payCell(?array $payee, float $amount, string $note): string
     {
-        if ($upiId === null || $upiId === '' || $amount <= 0) {
+        if ($payee === null || $amount <= 0) {
             return '<td class="pay"></td>';
         }
 
         $this->hasPayLinks = true;
 
-        $href = $this->esc($this->upiPayLink($upiId, $amount, $note));
+        $href = $this->esc($this->upiPayLink($payee, $amount, $note));
         $title = $this->esc($note);
 
-        return '<td class="pay"><a class="pay-link" href="' . $href . '" data-upi="' . $href . '" target="_top" rel="noopener" title="' . $title . '">Pay</a></td>';
+        return '<td class="pay">'
+            . '<a class="pay-link" href="' . $href . '" target="_top" rel="noopener" title="' . $title . '">Pay</a>'
+            . '<button type="button" class="pay-qr-btn" data-upi="' . $href . '" title="Show QR code for ' . $title . '" aria-label="Show QR code for ' . $title . '">QR</button>'
+            . '</td>';
     }
 
     /**
-     * The QR code shown when Pay is clicked on a device without a UPI app.
-     * Phones/tablets (coarse pointer) keep the plain upi:// link. The QR
-     * generator is inlined from assets/qrcode.min.js rather than loaded from a
-     * CDN so the statement keeps working offline; it is only emitted when a
-     * Pay link is actually on the page (never for the emailed PDF).
+     * The QR overlay for each Pay cell. Phones/tablets get both the direct
+     * `upi://` Pay link and the QR button; laptops/desktops keep only the QR
+     * button. The QR generator is inlined from assets/qrcode.min.js rather than
+     * loaded from a CDN so the statement keeps working offline; it is only
+     * emitted when a Pay link is actually on the page (never for the emailed
+     * PDF).
      */
     private function payScripts(): string
     {
@@ -316,13 +327,18 @@ HTML;
 <script>
 (function () {
     var links = document.querySelectorAll('a.pay-link');
-    if (!links.length || typeof qrcode === 'undefined' || !window.matchMedia) {
+    var qrButtons = document.querySelectorAll('.pay-qr-btn');
+    if (!links.length || !qrButtons.length || typeof qrcode === 'undefined' || !window.matchMedia) {
         return;
     }
-    // Phones and tablets have a UPI app to open the upi:// link; laptops and
-    // desktops don't, so there we show a QR code to scan with the phone.
-    if (window.matchMedia('(pointer: coarse)').matches) {
-        return;
+
+    // Phones and tablets have a UPI app to open the upi:// link, so they keep
+    // both the Pay link and the QR button. Laptops and desktops don't, so
+    // there we hide the direct link and show only the QR option.
+    if (!window.matchMedia('(pointer: coarse)').matches) {
+        Array.prototype.forEach.call(links, function (link) {
+            link.style.display = 'none';
+        });
     }
 
     qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
@@ -347,8 +363,8 @@ HTML;
         overlay.classList.remove('open');
     }
 
-    function open(link) {
-        var href = link.getAttribute('data-upi') || '';
+    function open(trigger) {
+        var href = trigger.getAttribute('data-upi') || '';
         var params = {};
         (href.split('?')[1] || '').split('&').forEach(function (pair) {
             var bits = pair.split('=');
@@ -375,19 +391,9 @@ HTML;
         if (ev.key === 'Escape') { close(); }
     });
 
-    Array.prototype.forEach.call(links, function (link) {
-        link.removeAttribute('href');
-        link.setAttribute('role', 'button');
-        link.setAttribute('tabindex', '0');
-        link.addEventListener('click', function (ev) {
-            ev.preventDefault();
-            open(link);
-        });
-        link.addEventListener('keydown', function (ev) {
-            if (ev.key === 'Enter' || ev.key === ' ') {
-                ev.preventDefault();
-                open(link);
-            }
+    Array.prototype.forEach.call(qrButtons, function (button) {
+        button.addEventListener('click', function () {
+            open(button);
         });
     });
 })();
@@ -396,26 +402,49 @@ HTML;
     }
 
     /**
-     * Builds a upi:// deep link. `pa` is the routing key; there is deliberately
-     * no `pn` (payee name) - UPI apps resolve and show the name registered
-     * against the VPA, and a wrong hint is worse than none.
+     * Builds a NPCI-compliant upi:// deep link. `pa` is the routing key,
+     * `pn` is the payee name (explicitly configured per payee, never inferred
+     * from the report's org name), and `tr` is a unique transaction reference
+     * required for merchant VPAs and dynamic links with an amount. When
+     * configured, `mc` carries the merchant category code.
+     *
+     * @param array{vpa: string, payee_name: string, mc: string} $payee
      */
-    private function upiPayLink(string $upiId, float $amount, string $note): string
+    private function upiPayLink(array $payee, float $amount, string $note): string
     {
-        $query = http_build_query([
-            'pa' => $upiId,
+        $params = [
+            'pa' => $payee['vpa'],
+            'pn' => $payee['payee_name'],
             'cu' => 'INR',
-            // UPI apps accept a whole-rupee amount; no decimal point, rounded down.
-            'am' => (string) (int) floor($amount),
+            'am' => number_format($amount, 2, '.', ''),
             // UPI's note field is limited to 50 characters.
             'tn' => mb_substr($note, 0, 50),
-        ], '', '&', PHP_QUERY_RFC3986);
+            // Unique transaction reference; max 35 chars in the UPI spec.
+            'tr' => 'SBL' . strtoupper(bin2hex(random_bytes(8))),
+        ];
+
+        if ($payee['mc'] !== '') {
+            $params['mc'] = $payee['mc'];
+        }
+
+        $query = http_build_query($params, '', '&', PHP_QUERY_RFC3986);
 
         // '@' is allowed unescaped in a UPI deep link and some apps are picky about %40.
         return 'upi://pay?' . str_replace('%40', '@', $query);
     }
 
-    private function hoobUpiId(string $hoobName): ?string
+    /**
+     * @return array{vpa: string, payee_name: string, mc: string}|null
+     */
+    private function sectionPayee(string $section): ?array
+    {
+        return $this->resolvePayee($this->upiPayees[$section] ?? null);
+    }
+
+    /**
+     * @return array{vpa: string, payee_name: string, mc: string}|null
+     */
+    private function hoobPayee(string $hoobName): ?array
     {
         $byName = $this->upiPayees['hoob'] ?? [];
         if (!is_array($byName) || $byName === []) {
@@ -423,13 +452,41 @@ HTML;
         }
 
         $normalized = self::normalizeName($hoobName);
-        foreach ($byName as $name => $upiId) {
-            if ((string) $upiId !== '' && self::normalizeName((string) $name) === $normalized) {
-                return (string) $upiId;
+        foreach ($byName as $name => $entry) {
+            if (self::normalizeName((string) $name) === $normalized) {
+                return $this->resolvePayee($entry);
             }
         }
 
         return null;
+    }
+
+    /**
+     * Each configured payee must provide both a VPA and an explicit payee name;
+     * missing either hides that section's Pay/QR controls.
+     *
+     * @param mixed $entry
+     * @return array{vpa: string, payee_name: string, mc: string}|null
+     */
+    private function resolvePayee($entry): ?array
+    {
+        if (!is_array($entry)) {
+            return null;
+        }
+
+        $vpa = trim((string) ($entry['vpa'] ?? ''));
+        $payeeName = trim((string) ($entry['payee_name'] ?? ''));
+        if ($vpa === '' || $payeeName === '') {
+            return null;
+        }
+
+        $mc = trim((string) ($entry['mc'] ?? ''));
+
+        return [
+            'vpa' => $vpa,
+            'payee_name' => $payeeName,
+            'mc' => preg_match('/^\d{4}$/', $mc) === 1 ? $mc : '',
+        ];
     }
 
     /**
