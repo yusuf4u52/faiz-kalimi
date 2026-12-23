@@ -35,9 +35,11 @@ require_once __DIR__ . '/../fmb/users/helpers.php';
 
 use JamaatReport\JamaatDataCache;
 use JamaatReport\JamaatOnlineClient;
+use JamaatReport\SabeelPaymentOptions;
 use JamaatReport\SabeelReportBuilder;
 use JamaatReport\SabeelReportCache;
 use JamaatReport\SabeelReportRenderer;
+use JamaatReport\SabeelStatementView;
 
 // refresh_cache.php keeps the shared snapshot warm (see its docblock for the
 // crontab). If it hasn't run in a while, fall back to a full live scrape
@@ -46,156 +48,14 @@ const CACHE_MAX_AGE_SECONDS = 15 * 60;
 
 /**
  * Shared shell for both states of this page (the sign-in screen and the
- * statement view). Self-contained on purpose: Bootstrap from a CDN plus the
- * inline styles below, so the page carries its own jamaat branding without
- * depending on another module's layout or assets.
+ * statement view). Self-contained on purpose: the stylesheet is read from
+ * assets/statement.css and inlined, because jamaat/.htaccess only serves
+ * index.php over the web.
  */
 function jamaat_render_head(string $title, string $bodyClass): void
 {
-    $css = <<<'CSS'
-:root {
-    --jamaat-primary: #3d7373;
-    --jamaat-primary-2: #5b8f8b;
-    --jamaat-primary-dark: #2b5252;
-    --jamaat-accent: #c36d29;
-    --jamaat-surface: #f2f6f5;
-    --jamaat-ink: #1f2937;
-    --jamaat-line: #a6bfb8;
-    --jamaat-focus: #1d4ed8;
-}
-
-body {
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-    color: var(--jamaat-ink);
-    font-family: "Source Sans 3", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-}
-
-body.jamaat-login {
-    background:
-        radial-gradient(1100px 550px at 50% -10%, rgba(255, 255, 255, .16), transparent 60%),
-        linear-gradient(160deg, var(--jamaat-primary-2) 0%, var(--jamaat-primary) 45%, var(--jamaat-primary-dark) 100%);
-}
-
-body.jamaat-app {
-    background: var(--jamaat-surface);
-}
-
-.jamaat-main { flex: 1 0 auto; }
-
-h1, h2, h3, h4 { font-family: "Alice", Georgia, "Times New Roman", serif; }
-
-:focus-visible {
-    outline: 3px solid var(--jamaat-focus);
-    outline-offset: 3px;
-}
-
-.jamaat-card {
-    background: #fff;
-    border: 1px solid var(--jamaat-line);
-    border-radius: .85rem;
-    box-shadow: 0 1rem 2.5rem rgba(43, 82, 82, .18);
-    overflow: hidden;
-}
-
-.jamaat-card-accent { border-top: 4px solid var(--jamaat-accent); }
-
-.jamaat-mark {
-    align-items: center;
-    background: var(--jamaat-primary);
-    border-radius: 50%;
-    box-shadow: 0 0 0 .5rem rgba(61, 115, 115, .12);
-    color: #fff;
-    display: grid;
-    font-size: 1.6rem;
-    height: 4rem;
-    margin: 0 auto;
-    place-items: center;
-    width: 4rem;
-}
-
-.jamaat-eyebrow {
-    color: var(--jamaat-accent);
-    font-size: .75rem;
-    font-weight: 700;
-    letter-spacing: .12em;
-    text-transform: uppercase;
-}
-
-.btn-google {
-    background: #fff;
-    border: 1px solid #dadce0;
-    border-radius: .5rem;
-    color: #3c4043;
-    font-weight: 600;
-}
-
-.btn-google:hover,
-.btn-google:focus {
-    background: #f8f9fa;
-    border-color: #c6c9cc;
-    box-shadow: 0 1px 3px rgba(60, 64, 67, .3), 0 4px 8px 3px rgba(60, 64, 67, .15);
-    color: #202124;
-}
-
-.btn-jamaat {
-    background: var(--jamaat-primary);
-    border-color: var(--jamaat-primary);
-    color: #fff;
-    font-weight: 600;
-}
-
-.btn-jamaat:hover,
-.btn-jamaat:focus {
-    background: var(--jamaat-primary-dark);
-    border-color: var(--jamaat-primary-dark);
-    color: #fff;
-}
-
-.btn-jamaat:disabled {
-    background: var(--jamaat-primary);
-    border-color: var(--jamaat-primary);
-    color: #fff;
-    opacity: .75;
-}
-
-.jamaat-topbar {
-    background: linear-gradient(135deg, var(--jamaat-primary-2), var(--jamaat-primary) 55%, var(--jamaat-primary-dark));
-    border-bottom: 4px solid var(--jamaat-accent);
-}
-
-.jamaat-topbar .jamaat-eyebrow { color: #e9b98a; }
-
-.jamaat-user { color: rgba(255, 255, 255, .85); }
-
-.badge-soft {
-    background: #eef4f3;
-    border: 1px solid #cfe0dd;
-    color: var(--jamaat-primary);
-    font-weight: 600;
-    padding: .45rem .65rem;
-}
-
-.jamaat-report-frame {
-    background: #fff;
-    border: 1px solid var(--jamaat-line);
-    border-radius: .5rem;
-    height: 75vh;
-    min-height: 600px;
-    width: 100%;
-}
-
-.jamaat-empty-icon { color: var(--jamaat-accent); font-size: 2.25rem; }
-
-.jamaat-footer { color: #6b7280; }
-
-body.jamaat-login .jamaat-footer { color: rgba(255, 255, 255, .7); }
-
-@media (max-width: 575.98px) {
-    .jamaat-report-frame { height: 70vh; min-height: 480px; }
-}
-CSS;
+    $cssPath = __DIR__ . '/assets/statement.css';
+    $css = is_file($cssPath) ? (string) file_get_contents($cssPath) : '';
     ?>
     <!DOCTYPE html>
     <html lang="en">
@@ -205,8 +65,6 @@ CSS;
         <meta name="robots" content="noindex, nofollow">
         <meta name="theme-color" content="#3d7373">
         <title><?= e($title) ?></title>
-        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
-        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css">
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
         <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alice&family=Source+Sans+3:wght@400;600;700&display=swap">
@@ -219,11 +77,9 @@ CSS;
 function jamaat_render_footer(): void
 {
     ?>
-    <footer class="jamaat-footer text-center py-3 small">
-        <div class="container">
-            <p class="mb-1">Jamaat Sabeel Statement &middot; Kalimi Mohallah, Poona</p>
-            <p class="mb-0">Need help? Please contact the jamaat office.</p>
-        </div>
+    <footer class="app-footer">
+        <p>Jamaat Sabeel Statement &middot; Kalimi Mohallah, Poona</p>
+        <p>Need help? Please contact the jamaat office.</p>
     </footer>
     </body>
     </html>
@@ -297,6 +153,7 @@ if (!is_file($configPath)) {
 $config = require $configPath;
 $adminEmails = $config['access']['allowed_emails'] ?? [];
 $reportConfig = $config['report'] ?? [];
+$currencySymbol = (string) ($reportConfig['currency_symbol'] ?? 'Rs. ');
 
 $loggedInEmail = $_SESSION['email'] ?? null;
 $isLoggedIn = ($_SESSION['fromLogin'] ?? null) === 'true' && $loggedInEmail !== null;
@@ -304,30 +161,28 @@ $isLoggedIn = ($_SESSION['fromLogin'] ?? null) === 'true' && $loggedInEmail !== 
 if (!$isLoggedIn) {
     jamaat_render_head('Jamaat Sabeel Statement', 'jamaat-login');
     ?>
-    <main class="jamaat-main d-flex align-items-center py-5">
-        <div class="container">
-            <div class="row justify-content-center">
-                <div class="col-12 col-sm-10 col-md-8 col-lg-5">
-                    <div class="card jamaat-card jamaat-card-accent">
-                        <div class="card-body p-4 p-md-5 text-center">
-                            <div class="jamaat-mark mb-4" aria-hidden="true"><i class="bi bi-journal-text"></i></div>
-                            <p class="jamaat-eyebrow mb-1">Kalimi Mohallah &middot; Poona</p>
-                            <h1 class="h3 mb-3">Jamaat Sabeel Statement</h1>
-                            <p class="text-body-secondary mb-4">Sign in with your Google account to view the Sabeel statement registered to your email address.</p>
-                            <a class="btn btn-google btn-lg w-100 d-inline-flex align-items-center justify-content-center gap-2"
-                               href="/fmb/index.php?next=<?= rawurlencode('/jamaat/index.php') ?>">
-                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="20" height="20" aria-hidden="true" focusable="false">
-                                    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
-                                    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
-                                    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
-                                    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
-                                </svg>
-                                Continue with Google
-                            </a>
-                            <p class="small text-body-secondary mt-4 mb-0">Use the Google account the jamaat has on record for your Sabeel.</p>
-                        </div>
-                    </div>
+    <main class="login-main">
+        <div class="login-card">
+            <div class="login-body">
+                <div class="login-mark" aria-hidden="true">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+                        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+                    </svg>
                 </div>
+                <p class="eyebrow">Kalimi Mohallah &middot; Poona</p>
+                <h1>Jamaat Sabeel Statement</h1>
+                <p class="login-lead">Sign in with your Google account to view the Sabeel statement registered to your email address.</p>
+                <a class="btn-google" href="/fmb/index.php?next=<?= rawurlencode('/jamaat/index.php') ?>">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="20" height="20" aria-hidden="true" focusable="false">
+                        <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+                        <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+                        <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19C6.51 42.62 14.62 48 24 48z"/>
+                        <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+                    </svg>
+                    <span>Continue with Google</span>
+                </a>
+                <p class="login-hint">Use the Google account the jamaat has on record for your Sabeel.</p>
             </div>
         </div>
     </main>
@@ -390,10 +245,11 @@ $csrfToken = $_SESSION['jamaat_csrf_token'];
 $refreshRequested = $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'refresh';
 $errorMessage = null;
 $refreshBlocked = false;
-$reportHtml = null;
+$printHtml = null;
 $viewedReport = null;
 $fiscalYearLabel = '';
 $generatedAt = null;
+$paymentItems = [];
 
 if ($selectedSabeel !== null) {
     $reportCache = new SabeelReportCache(__DIR__ . '/cache/reports');
@@ -438,155 +294,54 @@ if ($selectedSabeel !== null) {
     }
 
     if ($viewedReport !== null) {
-        $renderer = new SabeelReportRenderer(
+        // The report document is now used only for printing. Build it without
+        // UPI payees so no Pay/QR controls end up on paper.
+        $printRenderer = new SabeelReportRenderer(
             $reportConfig['org_name'] ?? 'Jamaat',
-            $reportConfig['currency_symbol'] ?? 'Rs. ',
-            is_array($reportConfig['upi'] ?? null) ? $reportConfig['upi'] : []
+            $currencySymbol
         );
-        // PDF (via Dompdf) is only used for the emailed statement; this page
-        // prints straight from the rendered HTML instead.
-        $reportHtml = $renderer->render($viewedReport, $fiscalYearLabel, date('d-M-Y', $generatedAt ?? time()));
+        $printHtml = $printRenderer->render($viewedReport, $fiscalYearLabel, date('d-M-Y', $generatedAt ?? time()));
+
+        $paymentOptions = new SabeelPaymentOptions(
+            is_array($reportConfig['upi'] ?? null) ? $reportConfig['upi'] : [],
+            $currencySymbol
+        );
+        $paymentItems = $paymentOptions->build($viewedReport);
     }
 }
 jamaat_render_head(
     $selectedSabeel !== null ? 'Sabeel ' . $selectedSabeel . ' Statement' : 'Jamaat Sabeel Statement',
     'jamaat-app'
 );
-?>
-<header class="jamaat-topbar">
-    <div class="container py-3">
-        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
-            <div>
-                <p class="jamaat-eyebrow mb-1">Kalimi Mohallah &middot; Poona</p>
-                <h1 class="h4 text-white mb-0">Jamaat Sabeel Statement</h1>
-            </div>
-            <div class="d-flex flex-wrap align-items-center gap-2 gap-sm-3">
-                <span class="jamaat-user small">
-                    <i class="bi bi-person-circle me-1" aria-hidden="true"></i><?= e($loggedInEmail) ?>
-                </span>
-                <?php if ($isAdmin): ?>
-                    <span class="badge text-bg-warning">Admin</span>
-                <?php endif; ?>
-                <a class="btn btn-sm btn-outline-light" href="/fmb/users/logout.php">Sign out</a>
-            </div>
-        </div>
-    </div>
-</header>
 
-<main class="jamaat-main container py-4 py-md-5">
-    <?php if ($lookupError !== null): ?>
-        <div class="alert alert-danger" role="alert">
-            <i class="bi bi-exclamation-octagon me-1" aria-hidden="true"></i><?= e($lookupError) ?>
-        </div>
-    <?php endif; ?>
-    <?php if ($multipleSabeelWarning !== null): ?>
-        <div class="alert alert-warning" role="alert">
-            <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i><?= e($multipleSabeelWarning) ?>
-        </div>
-    <?php endif; ?>
-    <?php if ($errorMessage !== null): ?>
-        <div class="alert alert-danger" role="alert">
-            <i class="bi bi-exclamation-octagon me-1" aria-hidden="true"></i><?= e($errorMessage) ?>
-        </div>
-    <?php endif; ?>
+$statementView = new SabeelStatementView($currencySymbol, $paymentItems);
+echo $statementView->render([
+    'email' => (string) $loggedInEmail,
+    'isAdmin' => $isAdmin,
+    'selectedSabeel' => $selectedSabeel,
+    'requestedSabeel' => $requestedSabeel,
+    'report' => $viewedReport,
+    'fiscalYearLabel' => $fiscalYearLabel,
+    'generatedAt' => $generatedAt,
+    'printHtml' => $printHtml,
+    'errorMessage' => $errorMessage,
+    'lookupError' => $lookupError,
+    'multipleSabeelWarning' => $multipleSabeelWarning,
+    'csrfToken' => $csrfToken,
+]);
 
-    <?php if ($isAdmin): ?>
-        <form method="get" class="row g-2 align-items-end mb-4">
-            <div class="col-12 col-sm-8 col-md-5">
-                <label class="form-label small fw-semibold" for="sabeel_no">Sabeel No.</label>
-                <input type="text" class="form-control" id="sabeel_no" name="sabeel_no" value="<?= e($requestedSabeel) ?>" inputmode="numeric" required>
-            </div>
-            <div class="col-auto">
-                <button type="submit" class="btn btn-jamaat"><i class="bi bi-search me-1" aria-hidden="true"></i>Search</button>
-            </div>
-        </form>
-    <?php endif; ?>
+// The QR generator is only needed when there is something to pay, so keep it
+// off statements that have no payment controls (and out of the print document).
+if ($paymentItems !== []) {
+    $qrcodePath = __DIR__ . '/assets/qrcode.min.js';
+    if (is_file($qrcodePath)) {
+        echo '<script>' . file_get_contents($qrcodePath) . '</script>';
+    }
+}
 
-    <?php if (!$isAdmin && $selectedSabeel === null && $lookupError === null): ?>
-        <div class="card jamaat-card">
-            <div class="card-body p-4 p-md-5 text-center">
-                <div class="jamaat-empty-icon mb-2" aria-hidden="true"><i class="bi bi-person-x"></i></div>
-                <h2 class="h5">No Sabeel registered</h2>
-                <p class="text-body-secondary mb-0">No Sabeel is registered against <?= e($loggedInEmail) ?>. Please contact the jamaat office.</p>
-            </div>
-        </div>
-    <?php endif; ?>
+$scriptPath = __DIR__ . '/assets/statement.js';
+if (is_file($scriptPath)) {
+    echo '<script>' . file_get_contents($scriptPath) . '</script>';
+}
 
-    <?php if ($selectedSabeel !== null): ?>
-        <div class="card jamaat-card mb-4">
-            <div class="card-body p-3 p-md-4">
-                <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
-                    <div>
-                        <p class="jamaat-eyebrow mb-1">Sabeel Statement</p>
-                        <h2 class="h4 mb-0">Sabeel No. <?= e($selectedSabeel) ?></h2>
-                    </div>
-                    <div class="d-flex flex-wrap gap-2">
-                        <?php if ($fiscalYearLabel !== ''): ?>
-                            <span class="badge badge-soft"><?= e($fiscalYearLabel) ?></span>
-                        <?php endif; ?>
-                        <?php if ($generatedAt !== null): ?>
-                            <span class="badge badge-soft"><i class="bi bi-clock-history me-1" aria-hidden="true"></i>Generated <?= e(date('d M Y H:i', $generatedAt)) ?></span>
-                        <?php endif; ?>
-                    </div>
-                </div>
-
-                <div class="d-flex flex-wrap gap-2">
-                    <form method="post" id="refreshForm" class="d-inline">
-                        <input type="hidden" name="action" value="refresh">
-                        <input type="hidden" name="sabeel_no" value="<?= e($selectedSabeel) ?>">
-                        <input type="hidden" name="csrf_token" value="<?= e($csrfToken) ?>">
-                        <button type="submit" class="btn btn-jamaat" id="refreshButton">
-                            <span id="refreshSpinner" class="spinner-border spinner-border-sm d-none" aria-hidden="true"></span>
-                            <i class="bi bi-arrow-clockwise" id="refreshIcon" aria-hidden="true"></i>
-                            <span id="refreshLabel">Refresh</span>
-                        </button>
-                    </form>
-                    <?php if ($reportHtml !== null): ?>
-                        <button type="button" class="btn btn-outline-secondary" id="printButton">
-                            <i class="bi bi-printer me-1" aria-hidden="true"></i>Print
-                        </button>
-                    <?php endif; ?>
-                </div>
-                <p class="small text-body-secondary mt-2 mb-0" id="refreshNote">Refreshing fetches the latest statement and can take a few minutes.</p>
-            </div>
-        </div>
-
-        <?php if ($reportHtml !== null): ?>
-            <div class="card jamaat-card">
-                <div class="card-body p-2 p-md-3">
-                    <iframe id="reportFrame" class="jamaat-report-frame" title="Sabeel statement report" srcdoc="<?= e($reportHtml) ?>"></iframe>
-                </div>
-            </div>
-        <?php endif; ?>
-    <?php endif; ?>
-</main>
-
-<script>
-    (function () {
-        var form = document.getElementById('refreshForm');
-        if (form) {
-            form.addEventListener('submit', function () {
-                var button = document.getElementById('refreshButton');
-                var spinner = document.getElementById('refreshSpinner');
-                var icon = document.getElementById('refreshIcon');
-                var label = document.getElementById('refreshLabel');
-                var note = document.getElementById('refreshNote');
-                if (button) { button.disabled = true; }
-                if (spinner) { spinner.classList.remove('d-none'); }
-                if (icon) { icon.classList.add('d-none'); }
-                if (label) { label.textContent = 'Generating…'; }
-                if (note) { note.textContent = 'Fetching the latest statement. Please keep this page open.'; }
-            });
-        }
-
-        var printButton = document.getElementById('printButton');
-        if (printButton) {
-            printButton.addEventListener('click', function () {
-                var frame = document.getElementById('reportFrame');
-                if (frame && frame.contentWindow) { frame.contentWindow.print(); }
-            });
-        }
-    })();
-</script>
-<?php
 jamaat_render_footer();

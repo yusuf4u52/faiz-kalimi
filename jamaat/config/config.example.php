@@ -20,13 +20,14 @@ return [
         'org_name' => 'Jamaat',
         // Avoid the Rupee sign glyph (₹) — not reliably covered by Dompdf's bundled fonts.
         'currency_symbol' => 'Rs. ',
-        // UPI Pay/QR controls on the web statement (index.php; the emailed PDF
-        // has none). On phones/tablets each row shows the direct Pay link and
-        // a QR button; on laptops/desktops the Pay link is hidden and only the
-        // QR button is shown. Each entry is
+        // UPI payment options on the web statement (index.php; the emailed PDF
+        // and printed report have no payment controls). Pay opens a sheet
+        // listing each payable item. Phones put "Pay in UPI app" first;
+        // laptops put "Show QR" first, with the other option still available.
+        // Each entry is
         //   ['vpa' => '...@bank', 'payee_name' => 'Exact name', 'mc' => '5411']
         // where `mc` is optional. Both `vpa` and `payee_name` are required for
-        // that section's controls to render; leave empty/omit to hide them.
+        // that section's options to appear; leave empty/omit to hide them.
         // Hoob entries are matched against the Hoob name ignoring case,
         // spacing and punctuation, so add spelling variants as separate keys.
         'upi' => [
