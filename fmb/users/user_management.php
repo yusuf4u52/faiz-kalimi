@@ -6,6 +6,44 @@ require_once('helpers.php');
 // Order matters: roles are saved in this order, so the first one is the user's main role.
 const USER_ROLES = ['superadmin', 'admin', 'masool', 'musaid', 'fmb_musaid', 'staff', 'roti_admin', 'feedback_admin'];
 
+/**
+ * Split a stored roles string into clean role names: "masool, Musaid" becomes
+ * ['masool', 'musaid']. Older rows can have spaces after the commas or capital
+ * letters; without cleaning them the Edit form could not tick those roles, and
+ * saving then silently dropped them.
+ */
+if (!function_exists('parse_user_roles')) {
+    function parse_user_roles(?string $stored): array
+    {
+        $roles = [];
+        foreach (explode(',', (string) $stored) as $role) {
+            $role = strtolower(trim($role));
+            if ($role !== '') {
+                $roles[$role] = true;
+            }
+        }
+        return array_keys($roles);
+    }
+}
+
+/**
+ * Re-read the roles just written and make sure the database kept all of them.
+ * If users.role is too short (or an ENUM) MySQL can cut the value off without
+ * an error, which looks like "roles can't be added". Called inside a
+ * transaction so a bad save is rolled back instead of half-saved.
+ */
+function verify_saved_roles($link, string $email, string $expected): void
+{
+    $row = mysqli_fetch_assoc(db_query($link, "SELECT role FROM users WHERE email = ?", "s", [$email]));
+    $stored = (string) ($row['role'] ?? '');
+    if ($stored !== $expected) {
+        throw new RuntimeException(
+            "the database stored the roles as \"{$stored}\" instead of \"{$expected}\". "
+            . "The users.role column is too short or not a plain text column; change it to VARCHAR(255)."
+        );
+    }
+}
+
 // Superadmin only (roles are set in _authCheck.php).
 if (!in_array('superadmin', $_SESSION['roles'] ?? [], true)) {
     echo '<div class="alert alert-danger">Only a superadmin can manage users.</div>';
@@ -63,12 +101,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['save_user']))
         $roleStr = implode(',', $roles);
 
         if ($id === 0) {
-            db_query($link, "INSERT INTO users (username, mobile, email, role) VALUES (?, ?, ?, ?)", "ssss", [$name, $mobile, $email, $roleStr]);
+            $link->begin_transaction();
+            try {
+                db_query($link, "INSERT INTO users (username, mobile, email, role) VALUES (?, ?, ?, ?)", "ssss", [$name, $mobile, $email, $roleStr]);
+                verify_saved_roles($link, $email, $roleStr);
+                $link->commit();
+            } catch (Throwable $e) {
+                $link->rollback();
+                throw $e;
+            }
             $message = ['success', 'User added.'];
         } else {
             $old = mysqli_fetch_assoc(db_query($link, "SELECT email, role FROM users WHERE id = ?", "i", [$id]));
             if (!$old) throw new RuntimeException('User not found.');
-            $dropped = array_diff(array_filter(explode(',', (string) $old['role'])), $roles);
+            $dropped = array_diff(parse_user_roles($old['role']), $roles);
 
             if (strcasecmp($old['email'], $_SESSION['email'] ?? '') === 0 && !in_array('superadmin', $roles, true)) {
                 throw new RuntimeException('You cannot remove your own superadmin role.');
@@ -84,6 +130,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['save_user']))
             $link->begin_transaction();
             try {
                 db_query($link, "UPDATE users SET username = ?, mobile = ?, email = ?, role = ? WHERE id = ?", "ssssi", [$name, $mobile, $email, $roleStr, $id]);
+                verify_saved_roles($link, $email, $roleStr);
                 if (strcasecmp($old['email'], $email) !== 0) {
                     db_query($link, "UPDATE thalilist SET musaid = ? WHERE musaid = ?", "ss", [$email, $old['email']]); // keep the link
                 }
@@ -125,12 +172,12 @@ $users = db_query($link, "SELECT id, username, mobile, email, role FROM users OR
                             <td><?php echo e($u['username']); ?></td>
                             <td><?php echo e($u['mobile']); ?></td>
                             <td><?php echo e($u['email']); ?></td>
-                            <td><?php foreach (array_filter(explode(',', (string) $u['role'])) as $r) { ?><span class="badge bg-secondary me-1"><?php echo e($r); ?></span><?php } ?></td>
+                            <td><?php foreach (parse_user_roles($u['role']) as $r) { ?><span class="badge bg-secondary me-1"><?php echo e($r); ?></span><?php } ?></td>
                             <td>
                                 <button type="button" class="btn btn-light btn-sm" data-user-modal data-bs-toggle="modal" data-bs-target="#user-modal"
                                     data-id="<?php echo (int) $u['id']; ?>" data-name="<?php echo e($u['username']); ?>"
                                     data-mobile="<?php echo e($u['mobile']); ?>" data-email="<?php echo e($u['email']); ?>"
-                                    data-roles="<?php echo e($u['role']); ?>"><i class="bi bi-pencil"></i></button>
+                                    data-roles="<?php echo e(implode(',', parse_user_roles($u['role']))); ?>"><i class="bi bi-pencil"></i></button>
                                 <form method="post" class="d-inline" onsubmit="return confirm('Delete this user? This cannot be undone.');">
                                     <input type="hidden" name="csrf" value="<?php echo e($_SESSION['csrf']); ?>">
                                     <input type="hidden" name="user_id" value="<?php echo (int) $u['id']; ?>">
@@ -190,7 +237,7 @@ document.addEventListener('click', function (e) {
     document.getElementById('f-name').value = btn.dataset.name || '';
     document.getElementById('f-mobile').value = btn.dataset.mobile || '';
     document.getElementById('f-email').value = btn.dataset.email || '';
-    var roles = (btn.dataset.roles || '').split(',');
+    var roles = (btn.dataset.roles || '').split(',').map(function (r) { return r.trim().toLowerCase(); });
     f.querySelectorAll('input[name="roles[]"]').forEach(function (c) { c.checked = roles.indexOf(c.value) !== -1; });
 });
 </script>
