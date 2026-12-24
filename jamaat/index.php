@@ -14,7 +14,7 @@ declare(strict_types=1);
 //
 // A statement is cached per Sabeel (see SabeelReportCache) after it is built:
 // opening the page serves the cached copy when there is one, auto-builds it on
-// a cache miss, and the Refresh button always rebuilds it.
+// a cache miss or on a new day, and the Refresh button always rebuilds it.
 
 session_set_cookie_params([
     'lifetime' => 0,
@@ -400,7 +400,7 @@ if ($selectedSabeel !== null) {
 
     $cached = $reportCache->read($selectedSabeel);
 
-    $shouldBuild = $cached === null;
+    $shouldBuild = $cached === null || !$reportCache->isValidForToday($cached);
     if ($refreshRequested) {
         $csrfOk = isset($_POST['csrf_token']) && hash_equals($csrfToken, (string) $_POST['csrf_token']);
         if ($csrfOk) {
