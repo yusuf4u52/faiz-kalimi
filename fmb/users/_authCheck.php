@@ -6,6 +6,8 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
+if (!headers_sent()) header('Cache-Control: private, no-store, max-age=0');
+
 if (!isset($_SESSION['fromLogin'])) {
     // Not logged in: send the user to the login page, but remember which page
     // they were trying to open (?next=) so index.php can bring them back to it
@@ -89,6 +91,8 @@ $rights = [
         "/fmb/users/roti/",
     ],
     "all" => [
+        "/fmb/users/",
+        "/fmb/users/menu_data.php",
         "/fmb/users/index.php",
         "/fmb/users/stopthali.php",
         "/fmb/users/stop_dates.php",

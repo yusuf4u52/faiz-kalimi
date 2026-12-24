@@ -2,6 +2,7 @@
 include('../header.php');
 include('../navbar.php');
 require_once('helpers.php');
+require_once __DIR__ . '/../menu_state.php';
 
 $result = db_query($link, "SELECT * FROM menu_list ORDER BY `menu_date` DESC");
 $menuList = mysqli_fetch_all($result, MYSQLI_ASSOC);
@@ -43,6 +44,11 @@ $extraOptions = $dishOptionsByType['5'];
         </div>
         <div class="row">
             <div class="col-12">
+                <?php if ($flashAction === 'stale') { ?>
+                    <div class="alert alert-warning">The menu changed. Review the current version before saving again.</div>
+                <?php } elseif ($flashAction === 'conflict') { ?>
+                    <div class="alert alert-warning">That date already has a menu, selections or feedback. No changes were saved.</div>
+                <?php } ?>
                 <?php if ($flashAction === 'add') { ?>
                     <div class="alert alert-success" role="alert">Menu/Miqaat of
                         <strong><?php echo e($flashDateFormatted); ?></strong> is added
@@ -115,6 +121,7 @@ $extraOptions = $dishOptionsByType['5'];
                             <form id="editmenu-<?php echo (int) $values['id']; ?>" class="form-horizontal"
                                 method="post" action="savelist.php" autocomplete="off">
                                 <input type="hidden" name="action" value="edit_menu" />
+                                <input type="hidden" name="revision" value="<?= menu_revision($values) ?>" />
                                 <input type="hidden" name="menu_id" value="<?php echo (int) $values['id']; ?>" />
                                 <div class="modal-header">
                                     <h4 class="modal-title">Edit Menu</h4>
@@ -281,6 +288,7 @@ $extraOptions = $dishOptionsByType['5'];
                                 <input type="hidden" name="action" value="delete_menu" />
                                 <input type="hidden" name="menu_date"
                                     value="<?php echo e($values['menu_date']); ?>" />
+                                <input type="hidden" name="revision" value="<?= menu_revision($values) ?>" />
                                 <input type="hidden" name="menu_id" value="<?php echo (int) $values['id']; ?>" />
                                 <div class="modal-header">
                                     <h4 class="modal-title">Delete Menu</h4>

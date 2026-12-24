@@ -3,15 +3,41 @@ include('../connection.php');
 include('../_authCheck.php');
 require_once('helpers.php');
 
+require_once __DIR__ . '/../menu_state.php';
+
+$action = $_POST['action'] ?? '';
+$menuDate = (string)($_POST['menu_date'] ?? '');
+$menuId = (int)($_POST['menu_id'] ?? 0);
+$parsed = DateTime::createFromFormat('!Y-m-d', $menuDate);
+if (!$parsed || $parsed->format('Y-m-d') !== $menuDate ||
+    !in_array($action, ['add_menu','edit_menu','delete_menu'], true) ||
+    ($action !== 'delete_menu' && !in_array($_POST['menu_type'] ?? '', VALID_MENU_TYPES, true))) {
+    header('Location: /fmb/users/menu/list.php?action=error');
+    exit;
+}
+
+$link->begin_transaction();
+if ($action !== 'add_menu') {
+    $old = db_query($link, "SELECT * FROM menu_list WHERE id=? FOR UPDATE", 'i', [$menuId])->fetch_assoc();
+    if (!$old || menu_revision($old) !== ($_POST['revision'] ?? null)) {
+        $link->rollback();
+        header('Location: /fmb/users/menu/list.php?action=stale');
+        exit;
+    }
+    $oldDate = $old['menu_date'];
+    if ($action === 'delete_menu') {
+        db_query($link, "DELETE FROM user_menu WHERE menu_date=?", 's', [$oldDate]);
+        db_query($link, "DELETE FROM menu_list WHERE id=?", 'i', [$menuId]);
+        $link->commit();
+        header('Location: /fmb/users/menu/list.php?action=delete&date=' . $oldDate);
+        exit;
+    }
+}
+
 $menuType = $_POST['menu_type'] ?? null;
 $menuItemInput = $_POST['menu_item'] ?? [];
 
 $menu_item = [];
-
-if ($menuType !== null && !in_array($menuType, VALID_MENU_TYPES, true)) {
-    header("Location: /fmb/users/menu/list.php?action=error");
-    exit;
-}
 
 if ($menuType === 'miqaat') {
     if (!empty($menuItemInput['miqaat'])) {
@@ -77,186 +103,51 @@ if ($menuType === 'miqaat') {
     }
 }
 
-$action = $_POST['action'] ?? null;
-
-if ($action === 'add_menu') {
-    $menuDate = (string) ($_POST['menu_date'] ?? '');
-
-    if ($menuDate === '' || !DateTime::createFromFormat('Y-m-d', $menuDate)) {
-        header("Location: /fmb/users/menu/list.php?action=error");
-        exit;
-    }
-
-    // Attempt the insert directly and rely on the UNIQUE KEY (menu_date) from
-    // schema-modernization.sql to reject a duplicate date, instead of a
-    // separate SELECT-then-INSERT (which leaves a race window between two
-    // people saving the same date at once).
-    try {
-        db_query(
-            $link,
-            "INSERT INTO menu_list (`menu_date`, `menu_type`, `menu_item`) VALUES (?, ?, ?)",
-            "sss",
-            [$menuDate, $menuType, encode_menu_item($menu_item)]
-        );
-    } catch (RuntimeException $e) {
-        if (mysqli_errno($link) === 1062) { // ER_DUP_ENTRY
-            header("Location: /fmb/users/menu/list.php?action=existed&date=" . urlencode($menuDate));
-            exit;
+try {
+    if ($action === 'add_menu') {
+        db_query($link, "INSERT INTO menu_list (menu_date, menu_type, menu_item) VALUES (?, ?, ?)",
+            'sss', [$menuDate, $menuType, encode_menu_item($menu_item)]);
+    } else {
+        if ($oldDate !== $menuDate) {
+            // Stops are calendar dates. Selections and feedback belong to the meal.
+            foreach (['user_menu', 'user_feedmenu'] as $table) {
+                if (db_query($link, "SELECT thali FROM $table WHERE menu_date=? FOR UPDATE", 's', [$menuDate])->num_rows) {
+                    throw new DomainException('Destination has meal data');
+                }
+                db_query($link, "UPDATE $table SET menu_date=? WHERE menu_date=?", 'ss', [$menuDate, $oldDate]);
+            }
         }
-        throw $e;
-    }
-
-    handleLessRiceUsers($link, $menu_item, $menuDate);
-    header("Location: /fmb/users/menu/list.php?action=add&date=" . urlencode($menuDate));
-    exit;
-}
-
-if ($action === 'edit_menu') {
-    $menuDate = (string) ($_POST['menu_date'] ?? '');
-    $menuId = (int) ($_POST['menu_id'] ?? 0);
-
-    if ($menuDate === '' || $menuId <= 0 || !DateTime::createFromFormat('Y-m-d', $menuDate)) {
-        header("Location: /fmb/users/menu/list.php?action=error");
-        exit;
+        db_query($link, "UPDATE menu_list SET menu_date=?, menu_type=?, menu_item=? WHERE id=?",
+            'sssi', [$menuDate, $menuType, encode_menu_item($menu_item), $menuId]);
     }
 
     if ($menuType === 'miqaat') {
-        db_query($link, "DELETE FROM user_menu WHERE `menu_date` = ?", "s", [$menuDate]);
+        db_query($link, "DELETE FROM user_menu WHERE menu_date=?", 's', [$menuDate]);
     } else {
-        $userMenus = db_query($link, "SELECT `id`, `menu_item` FROM user_menu WHERE `menu_date` = ?", "s", [$menuDate]);
-        while ($menu_values = mysqli_fetch_assoc($userMenus)) {
-            $menu_item_values = decode_menu_item($menu_values['menu_item']);
-
-            if (!empty($menu_item_values['sabji']['item']) && !empty($menu_item['sabji']['item'])
-                && $menu_item_values['sabji']['item'] !== $menu_item['sabji']['item']) {
-                $menu_item_values['sabji'] = $menu_item['sabji'];
-            }
-            if (!empty($menu_item_values['tarkari']['item']) && !empty($menu_item['tarkari']['item'])
-                && $menu_item_values['tarkari']['item'] !== $menu_item['tarkari']['item']) {
-                $menu_item_values['tarkari'] = $menu_item['tarkari'];
-            }
-            if (!empty($menu_item_values['rice']['item']) && !empty($menu_item['rice']['item'])
-                && $menu_item_values['rice']['item'] !== $menu_item['rice']['item']) {
-                $menu_item_values['rice'] = $menu_item['rice'];
-            }
-
-            db_query(
-                $link,
-                "UPDATE user_menu SET `menu_item` = ? WHERE `id` = ?",
-                "si",
-                [encode_menu_item($menu_item_values), (int) $menu_values['id']]
-            );
+        // Include both existing selections and households with automatic defaults.
+        $rows = db_query($link, "SELECT t.id, t.thalisize, t.extraRoti, t.lessRice, u.menu_item
+            FROM thalilist t LEFT JOIN user_menu u ON u.thali=t.id AND u.menu_date=?
+            LEFT JOIN stop_thali s ON s.thali=t.id AND s.stop_date=?
+            WHERE u.thali IS NOT NULL OR (s.thali IS NULL AND
+                ((t.lessRice>0 AND ?=1) OR (t.extraRoti!=0 AND ?=1))) FOR UPDATE",
+            'ssii', [$menuDate, $menuDate, isset($menu_item['rice']), isset($menu_item['roti'])]);
+        $previous = decode_menu_item($old['menu_item'] ?? null);
+        while ($owner = $rows->fetch_assoc()) {
+            $saved = decode_menu_item($owner['menu_item']);
+            $choices = republished_choices($previous, $menu_item, $owner, $saved);
+            if ($owner['menu_item'] === null && $choices == menu_choices($menu_item, array_replace($owner, ['extraRoti'=>0,'lessRice'=>0]))) continue;
+            db_query($link, "INSERT INTO user_menu (thali, menu_date, menu_item) VALUES (?, ?, ?)
+                ON DUPLICATE KEY UPDATE menu_item=VALUES(menu_item)",
+                'sss', [$owner['id'], $menuDate, encode_menu_item($choices)]);
         }
-        mysqli_free_result($userMenus);
     }
-
-    db_query(
-        $link,
-        "UPDATE menu_list SET `menu_date` = ?, `menu_type` = ?, `menu_item` = ? WHERE `id` = ?",
-        "sssi",
-        [$menuDate, $menuType, encode_menu_item($menu_item), $menuId]
-    );
-    handleLessRiceUsers($link, $menu_item, $menuDate);
-    header("Location: /fmb/users/menu/list.php?action=edit&date=" . urlencode($menuDate));
-    exit;
+    $link->commit();
+    $status = $action === 'add_menu' ? 'add' : 'edit';
+} catch (Throwable $error) {
+    $duplicate = $error->getCode() === 1062 || $link->errno === 1062;
+    $link->rollback();
+    if (!$duplicate && !($error instanceof DomainException)) throw $error;
+    $status = $action === 'add_menu' ? 'existed' : 'conflict';
 }
-
-if ($action === 'delete_menu') {
-    $menuId = (int) ($_POST['menu_id'] ?? 0);
-    $menuDate = (string) ($_POST['menu_date'] ?? '');
-
-    if ($menuId <= 0 || $menuDate === '') {
-        header("Location: /fmb/users/menu/list.php?action=error");
-        exit;
-    }
-
-    db_query($link, "DELETE FROM menu_list WHERE `id` = ?", "i", [$menuId]);
-    db_query($link, "DELETE FROM user_menu WHERE `menu_date` = ?", "s", [$menuDate]);
-    header("Location: /fmb/users/menu/list.php?action=delete&date=" . urlencode($menuDate));
-    exit;
-}
-
-// No recognised action.
-header("Location: /fmb/users/menu/list.php");
+header("Location: /fmb/users/menu/list.php?action=$status&date=$menuDate");
 exit;
-
-function isRiceItem(string $item): bool
-{
-    $item = trim($item);
-    $riceItems = ['biryani', 'chawal', 'rice', 'pulav', 'pulao', 'khichdi'];
-
-    foreach ($riceItems as $rice) {
-        if (stripos($item, $rice) !== false) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-function getDefaultRice(array $menu, array $thaliData): int
-{
-    $qty = (int) ($menu['rice']['qty'] ?? 0);
-    $qty -= (int) ($thaliData['lessRice'] ?? 0);
-    return max(0, $qty);
-}
-
-function getDefaultRoti(array $menu, array $thaliData): int
-{
-    $qty = match (strtolower(trim((string) $thaliData['thalisize']))) {
-        'mini' => (int) ($menu['roti']['tqty'] ?? 0),
-        'small' => (int) ($menu['roti']['sqty'] ?? 0),
-        'medium' => (int) ($menu['roti']['mqty'] ?? 0),
-        'large' => (int) ($menu['roti']['lqty'] ?? 0),
-        default => (int) ($menu['roti']['sqty'] ?? 0),
-    };
-
-    // Apply extraRoti only for plain "Roti"
-    if (strcasecmp(trim((string) ($menu['roti']['item'] ?? '')), 'Roti') === 0) {
-        $qty += (int) ($thaliData['extraRoti'] ?? 0);
-    }
-
-    return max(0, $qty);
-}
-
-function handleLessRiceUsers(mysqli $link, array $menu_item, string $menu_date): void
-{
-    if (empty($menu_item['rice']['item'])) {
-        return;
-    }
-
-    $riceItem = $menu_item['rice']['item'];
-
-    if (!isRiceItem($riceItem)) {
-        return;
-    }
-
-    $users = db_query($link, "SELECT `id`, `lessRice`, `extraRoti`, `thalisize` FROM thalilist WHERE lessRice > 0 OR extraRoti != 0");
-
-    while ($row = mysqli_fetch_assoc($users)) {
-        $temp = $menu_item;
-
-        $temp['rice'] = [
-            'item' => $menu_item['rice']['item'],
-            'qty' => max(0, getDefaultRice($menu_item, $row)),
-        ];
-
-        if (!empty($menu_item['roti']['item']) && strcasecmp(trim($menu_item['roti']['item']), 'Roti') === 0) {
-            $temp['roti'] = [
-                'item' => $menu_item['roti']['item'],
-                'qty' => getDefaultRoti($menu_item, $row),
-            ];
-        }
-
-        // Single atomic upsert instead of SELECT-then-branch. Relies on the
-        // UNIQUE KEY (menu_date, thali) added in schema-modernization.sql.
-        db_query(
-            $link,
-            "INSERT INTO user_menu (thali, menu_date, menu_item) VALUES (?, ?, ?)
-             ON DUPLICATE KEY UPDATE menu_item = VALUES(menu_item)",
-            "iss",
-            [(int) $row['id'], $menu_date, encode_menu_item($temp)]
-        );
-    }
-    mysqli_free_result($users);
-}

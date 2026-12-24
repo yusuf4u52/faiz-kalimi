@@ -3,12 +3,12 @@ if ("serviceWorker" in navigator) {
 
   window.addEventListener("load", function () {
     navigator.serviceWorker
-      .register(pwa_sw.url)
+      .register(pwa_sw.url, { updateViaCache: "none" })
       .then(function (registration) {
         console.log("Service Worker Registered");
 
         if (registration.active) {
-          registration.update();
+          registration.update().catch(console.warn);
         }
 
         if (

@@ -1,0 +1,9 @@
+<IfModule mod_headers.c>
+    <Files "sw.js">
+        Header always set Cache-Control "no-cache, must-revalidate"
+    </Files>
+    <FilesMatch "\.php$">
+        Header onsuccess unset Cache-Control
+        Header always set Cache-Control "private, no-store, max-age=0"
+    </FilesMatch>
+</IfModule>

@@ -2,6 +2,7 @@
 include('../header.php');
 include('../navbar.php');
 require_once('helpers.php');
+require_once __DIR__ . '/../menu_state.php';
 
 function menuHasNonRotiEdit(array $baseMenu, array $customMenu): bool
 {
@@ -102,7 +103,7 @@ if ($isValidDate) {
                                     // for every thali in the list).
                                     $thali = db_query(
                                         $link,
-                                        "SELECT t.id, t.Thali, t.tiffinno, t.thalisize, t.Transporter, um.menu_item
+                                        "SELECT t.id, t.Thali, t.tiffinno, t.thalisize, t.Transporter, t.lessRice, t.extraRoti, um.menu_item
                                          FROM thalilist t
                                          INNER JOIN user_menu um ON um.thali = t.id AND um.menu_date = ?
                                          WHERE t.id IN ($placeholders) AND t.`hardstop` != 1 AND t.Active != 0 AND t.thalisize != 'Roti'
@@ -112,7 +113,7 @@ if ($isValidDate) {
                                     );
 
                                     while ($row = mysqli_fetch_assoc($thali)) {
-                                        $user_menu_item = decode_menu_item($row['menu_item']); ?>
+                                        $user_menu_item = menu_choices($menu_item, $row, decode_menu_item($row['menu_item'])); ?>
                                         <?php if (!menuHasNonRotiEdit($menu_item, $user_menu_item)) {
                                             continue;
                                         }

@@ -1,3 +1,4 @@
+<?php if (!headers_sent()) header('Cache-Control: private, no-store, max-age=0'); ?>
 <!DOCTYPE html>
 <html lang="en">
 

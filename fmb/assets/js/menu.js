@@ -60,15 +60,17 @@
   // ---------------------------------------------------------------------
   const THALI_ITEM_KEYS = ["sabji", "tarkari", "rice", "roti", "extra"];
 
+  const escapeTitle = text => $("<span>").text(text).html();
   const buildEventTitle = (row) => {
-    if (row.menu_type === "miqaat") return row?.menu_item?.miqaat ?? "";
+    if (row.menu_type === "miqaat") return escapeTitle(row?.menu_item?.miqaat ?? "");
     if (row.menu_type !== "thaali") return "";
     return THALI_ITEM_KEYS.map((key) => row?.menu_item?.[key]?.item)
       .filter(Boolean)
+      .map(escapeTitle)
       .join("<br/>");
   };
 
-  const events = Object.values(scheds).map((row) => {
+  const calendarEvent = (row) => {
     const isMiqaat = row.menu_type === "miqaat";
     const isStoppedThali = row.menu_type === "thaali" && row.status === "stop";
     return {
@@ -78,7 +80,7 @@
       color: "#ffffff",
       textColor: isMiqaat ? "#198754" : isStoppedThali ? "#dc3545" : "#000000",
     };
-  });
+  };
 
   // ---------------------------------------------------------------------
   // Edit-menu item renderer, shared by sabji / tarkari / rice
@@ -118,7 +120,7 @@
     editDiv.removeClass("d-none");
     editInput.prop("disabled", false).val(item.item);
     editQtyInput.prop("disabled", false).val(item.qty);
-    editLabel.html(item.item);
+    editLabel.text(item.item);
 
     const qtyButtons = editQtyInput.parent();
     if (maxItem?.item !== undefined) {
@@ -130,10 +132,12 @@
       editQtyInput.attr("max", item.qty);
     }
 
-    if (item.qty !== 0) {
+    feedDiv.addClass("d-none");
+    feedRating.removeAttr("required");
+    if (Number(item.qty) !== 0) {
       feedDiv.removeClass("d-none");
       feedInput.val(item.item);
-      feedLabel.html(item.item);
+      feedLabel.text(item.item);
       feedRating.attr("required", "required").prop("checked", false);
       const rating = ratingSlug(feed?.rating);
       if (rating)
@@ -181,7 +185,7 @@
     editInput.prop("disabled", false).val(item.item);
     editQtyInput.prop("disabled", false);
     editQtyInput.attr("step", "1");
-    editLabel.html(item.item);
+    editLabel.text(item.item);
 
     let currentQty =
       item.qty !== undefined ? Number(item.qty) : Number(item[sizeField] || 0);
@@ -214,18 +218,12 @@
       editQtyInput.attr("max", currentQty);
     }
 
-    // NOTE: replicated verbatim from the legacy logic, including the loose
-    // `!= 0` checks on fields that may be `undefined` for the "wrong" size.
-    const showFeedback =
-      (size === "Mini" && item.tqty != 0) ||
-      (size === "Medium" && item.mqty != 0) ||
-      (size === "Large" && item.lqty != 0) ||
-      item.sqty != 0;
-
-    if (showFeedback) {
+    feedDiv.addClass("d-none");
+    feedRating.removeAttr("required");
+    if (currentQty > 0) {
       feedDiv.removeClass("d-none");
       feedInput.val(item.item);
-      feedLabel.html(item.item);
+      feedLabel.text(item.item);
       feedRating.attr("required", "required").prop("checked", false);
       const rating = ratingSlug(feed?.rating);
       if (rating)
@@ -265,13 +263,15 @@
     editDiv.removeClass("d-none");
     editInput.prop("disabled", false).val(item.item);
     editQtyInput.prop("disabled", false).val(item.qty);
-    editLabel.html(item.item);
+    editLabel.text(item.item);
 
     feedDiv.removeClass("d-none");
     feedInput.val(item.item);
-    feedLabel.html(item.item);
+    feedLabel.text(item.item);
 
-    if (item.qty != 0) {
+    feedDiv.toggleClass("d-none", Number(item.qty) === 0);
+    feedRating.removeAttr("required");
+    if (Number(item.qty) > 0) {
       feedRating.attr("required", "required").prop("checked", false);
       const rating = ratingSlug(feed?.rating);
       if (rating)
@@ -287,13 +287,13 @@
       .find(".modal-title")
       .html(`Miqaat on <strong>${menuDate.toDateString()}</strong>`);
     editmenu.find("div#status, div#thali").addClass("d-none");
-    editmenu.find("button.edit-menu, button.rsvp-end").addClass("d-none");
+    editmenu.find("button.edit-menu, button.rsvp-end, button.feedback").addClass("d-none");
 
     if (schedule?.menu_item?.miqaat !== undefined) {
       editmenu
         .find("div#miqaat")
         .removeClass("d-none")
-        .html(`<h3>${schedule.menu_item.miqaat}</h3>`);
+        .empty().append($("<h3>").text(schedule.menu_item.miqaat));
     }
   }
 
@@ -340,7 +340,7 @@
     menuCutoff,
     feedbackCutoff,
   ) {
-    if (now > editCutoffStart && now < menuCutoff) {
+    if (now >= editCutoffStart && now <= menuCutoff) {
       editmenu.find("button.edit-menu, button.feedback").addClass("d-none");
       editmenu.find("button.rsvp-end").removeClass("d-none");
     } else if (now > menuCutoff) {
@@ -364,19 +364,96 @@
   const toIST = (date) =>
     new Date(date.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
 
-  function handleEventClick(info) {
-    $("#changemenu")[0].reset();
+  const message = document.getElementById("menu-message");
+  const owner = $("#changemenu input[name=thali]").val();
+  let active;
+  let resumeTimer;
+  let pendingResume = false;
 
+  function queueRefresh() {
+    clearTimeout(resumeTimer);
+    resumeTimer = setTimeout(() => {
+      if (document.hidden) return;
+      if (active) {
+        pendingResume = Boolean(active.id);
+        return;
+      }
+      refresh();
+    }, 100);
+  }
+
+  async function refresh(id = null) {
+    if (active?.id === id) return;
+    active?.controller.abort();
+    const controller = new AbortController();
+    active = { id, controller };
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    message.textContent = "Checking the latest menu...";
+    try {
+      const url = new URL("/fmb/users/menu_data.php", location.origin);
+      if (id) url.searchParams.set("id", id);
+      const response = await fetch(url, { cache: "no-store", signal: controller.signal });
+      if (active?.controller !== controller) return;
+      if (response.redirected || [401, 403].includes(response.status)) {
+        location.replace("/fmb/users/index.php");
+        return;
+      }
+      if (response.status === 404 && id) {
+        calendar.getEventById(id)?.remove();
+        delete scheds[id];
+        message.textContent = "This menu was removed.";
+        queueRefresh();
+        return;
+      }
+      if (!response.ok) throw new Error("Menu unavailable");
+      const data = await response.json();
+      if (active?.controller !== controller) return;
+      if (data.owner !== owner) {
+        location.replace("/fmb/users/index.php");
+        return;
+      }
+      message.textContent = "";
+      if (id) {
+        const row = data.events[id];
+        scheds[id] = row;
+        calendar.getEventById(id)?.remove();
+        calendar.addEvent(calendarEvent(row));
+        openMenu(id, row);
+      } else {
+        scheds = data.events;
+        calendar.batchRendering(() => {
+          calendar.removeAllEvents();
+          Object.values(scheds).forEach(row => calendar.addEvent(calendarEvent(row)));
+        });
+        // Leave open forms intact. The save handler checks their original revision.
+        const form = document.getElementById("changemenu");
+        if ($("#editmenu.show, #feedbackmenu.show").length &&
+            scheds[form.elements.menu_id.value]?.revision !== form.elements.revision.value) {
+          message.textContent = "Menu changed. Reopen the date before saving.";
+        }
+      }
+    } catch (error) {
+      if (active?.controller === controller) {
+        message.textContent = "Could not verify the menu. Displayed items may be outdated. Reconnect and try again.";
+      }
+    } finally {
+      clearTimeout(timeout);
+      if (active?.controller === controller) {
+        active = null;
+        if (pendingResume) {
+          pendingResume = false;
+          queueRefresh();
+        }
+      }
+    }
+  }
+
+  function openMenu(id, schedule) {
+    $("#changemenu")[0].reset();
     const editmenu = $("#editmenu");
     const feedmenu = $("#feedbackmenu");
-    const id = info.event.id;
-    const schedule = scheds[id];
-
-    if (!schedule) {
-      alert("Event is undefined");
-      return;
-    }
-
+    document.getElementById("feedback-form").reset();
+    editmenu.add(feedmenu).find("input[name=revision]").val(schedule.revision);
     editmenu.find(".modal-body #validate").remove();
     feedmenu.find(".modal-body #validate").remove();
     editmenu.find("input#menu_id").val(id);
@@ -439,11 +516,22 @@
       themeSystem: "bootstrap5",
       contentHeight: "auto",
       editable: true,
-      events,
+      initialEvents: Object.values(scheds).map(calendarEvent),
       eventContent: (info) => ({ html: info.event.title }),
-      eventClick: handleEventClick,
+      eventClick: info => refresh(info.event.id),
     },
   );
 
   calendar.render();
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) queueRefresh();
+  });
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) queueRefresh();
+  });
+  window.addEventListener("online", queueRefresh);
+  window.addEventListener("offline", () => {
+    message.textContent = "Offline. The displayed menu may be outdated. Reconnect before editing.";
+  });
+  navigator.serviceWorker?.addEventListener("controllerchange", queueRefresh);
 })(jQuery);

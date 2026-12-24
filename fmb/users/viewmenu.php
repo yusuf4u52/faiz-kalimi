@@ -1,20 +1,15 @@
 <?php
-require_once('helpers.php');
-
-$takesFmbResult = db_query(
-    $link,
-    "SELECT * FROM thalilist WHERE `id` = ? AND `hardstop` != 1 AND thalisize IN ('Mini', 'Small', 'Medium', 'Large', 'Friday')",
-    "s",
-    [$_SESSION['thaliid'] ?? '']
-);
-?>
-
-<?php if ($takesFmbResult->num_rows > 0) {
+require_once __DIR__ . '/menu_state.php';
+$takesFmb = menu_owner($link);
+if ($takesFmb) {
 
   $flashAction = $_GET['action'] ?? null;
   $flashDate = $_GET['date'] ?? null;
   $flashDateFormatted = $flashDate ? e(date('d M Y', strtotime($flashDate))) : '';
 
+  if ($flashAction === 'stale') { ?>
+    <div class="alert alert-warning">The menu changed. Your changes were not saved. Reopen the date and review the latest menu.</div>
+  <?php }
   if ($flashAction === 'edit') { ?>
     <div class="alert alert-success" role="alert">Thali of <strong><?php echo $flashDateFormatted; ?></strong> is edited successfully.</div>
   <?php }
@@ -45,75 +40,13 @@ $takesFmbResult = db_query(
   <?php } ?>
 
   <?php
-  $takesFmb = $takesFmbResult->fetch_assoc();
   $thalisize = $takesFmb['thalisize'];
   $extraRoti = $takesFmb['extraRoti'];
   $thaliId = $_SESSION['thaliid'];
 
-  $result = db_query($link, "SELECT * FROM menu_list ORDER BY `menu_date` DESC");
-  $menuRows = mysqli_fetch_all($result, MYSQLI_ASSOC);
+  $sched_res = menu_schedule($link, $takesFmb); ?>
 
-  // Fetch this thali's user_menu / user_feedmenu / stop_thali rows ONCE,
-  // instead of one query per historical menu entry (was 3-4 queries per
-  // row — on a mohalla with months of menu history that's hundreds of
-  // queries on every single homepage load).
-  $userMenuByDate = [];
-  $userMenuResult = db_query($link, "SELECT * FROM user_menu WHERE `thali` = ?", "s", [$thaliId]);
-  while ($row = mysqli_fetch_assoc($userMenuResult)) {
-      $userMenuByDate[$row['menu_date']] = $row;
-  }
-
-  $feedbackByDate = [];
-  $feedResult = db_query($link, "SELECT * FROM user_feedmenu WHERE `thali` = ?", "s", [$thaliId]);
-  while ($row = mysqli_fetch_assoc($feedResult)) {
-      $feedbackByDate[$row['menu_date']] = $row;
-  }
-
-  $stoppedDates = [];
-  $stopResult = db_query($link, "SELECT `stop_date` FROM stop_thali WHERE `thali` = ?", "s", [$thaliId]);
-  while ($row = mysqli_fetch_assoc($stopResult)) {
-      $stoppedDates[$row['stop_date']] = true;
-  }
-
-  $sched_res = [];
-  foreach ($menuRows as $menu) {
-    $userMenuRow = $userMenuByDate[$menu['menu_date']] ?? null;
-
-    if ($userMenuRow !== null) {
-      // The un-edited/base menu for this date is just $menu itself — no
-      // need for the extra "max_item" query the original ran here, since
-      // $menu already came from the same menu_list row.
-      $menu['max_item'] = decode_menu_item($menu['menu_item']);
-      $menu['menu_item'] = decode_menu_item($userMenuRow['menu_item']);
-      $menu['sdate'] = date("F d, Y h:i A", strtotime($userMenuRow['menu_date']));
-    } else {
-      $menu['max_item'] = decode_menu_item($menu['menu_item']);
-      $menu['menu_item'] = decode_menu_item($menu['menu_item']);
-      $menu['sdate'] = date("F d, Y h:i A", strtotime($menu['menu_date']));
-    }
-
-    $rotiSizeField = match (strtolower(trim((string) $thalisize))) {
-      'mini' => 'tqty',
-      'medium' => 'mqty',
-      'large' => 'lqty',
-      default => 'sqty',
-    };
-    $menu['rotiMaxQty'] = max(0, (int) ($menu['max_item']['roti'][$rotiSizeField] ?? 0));
-    if (strcasecmp(trim((string) ($menu['max_item']['roti']['item'] ?? '')), 'Roti') === 0) {
-      $menu['rotiMaxQty'] += max(0, (int) $extraRoti);
-    }
-
-    if (isset($feedbackByDate[$menu['menu_date']])) {
-      $menu['menu_feed'] = decode_menu_item($feedbackByDate[$menu['menu_date']]['menu_feed']);
-      $menu['feedback'] = $feedbackByDate[$menu['menu_date']]['feedback'];
-    }
-
-    $menu['status'] = isset($stoppedDates[$menu['menu_date']]) ? 'stop' : 'start';
-    $menu['thalisize'] = $thalisize;
-    $menu['extraRoti'] = $extraRoti;
-    $sched_res[$menu['id']] = $menu;
-  } ?>
-
+  <div id="menu-message" role="status" class="text-center"></div>
   <div id="calendar"></div>
 
   <div class="modal fade" id="editmenu">
@@ -121,6 +54,7 @@ $takesFmbResult = db_query(
       <div class="modal-content">
         <form id="changemenu" class="form-horizontal" method="post" action="changemenu.php" autocomplete="off">
           <input type="hidden" name="action" value="change_menu" />
+          <input type="hidden" name="revision" />
           <input type="hidden" id="menu_id" name="menu_id" value="" />
           <input type="hidden" id="thali" name="thali" value="<?php echo e($thaliId); ?>" />
           <input type="hidden" id="thalisize" name="thalisize" value="<?php echo e($thalisize); ?>" />
@@ -213,8 +147,9 @@ $takesFmbResult = db_query(
   <div class="modal fade" id="feedbackmenu">
     <div class="modal-dialog modal-dialog-centered">
       <div class="modal-content">
-        <form id="feedbackmenu" class="form-horizontal" method="post" action="changemenu.php" autocomplete="off">
+        <form id="feedback-form" class="form-horizontal" method="post" action="changemenu.php" autocomplete="off">
           <input type="hidden" name="action" value="feedback_menu" />
+          <input type="hidden" name="revision" />
           <input type="hidden" id="menu_id" name="menu_id" value="" />
           <input type="hidden" id="thali" name="thali" value="<?php echo e($thaliId); ?>" />
           <input type="hidden" id="thalisize" name="thalisize" value="<?php echo e($thalisize); ?>" />

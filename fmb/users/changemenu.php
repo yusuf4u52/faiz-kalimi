@@ -25,12 +25,26 @@ if ($action === 'admin_change_menu' && !in_array($_SESSION['role'] ?? '', ['admi
     exit;
 }
 
-$menu_list = db_query($link, "SELECT `menu_date` FROM menu_list WHERE `id` = ?", "i", [(int) $_POST['menu_id']]);
-if ($menu_list->num_rows === 0) {
-    header("Location: /fmb/users/index.php");
+require_once __DIR__ . '/menu_state.php';
+$menuId = (int)$_POST['menu_id'];
+$admin = $action === 'admin_change_menu';
+$link->begin_transaction();
+// Lock the published row first, in the same order as admin publication.
+db_query($link, 'SELECT id FROM menu_list WHERE id=? FOR UPDATE', 'i', [$menuId]);
+$owner = $admin
+    ? db_query($link, 'SELECT id, thalisize, extraRoti, lessRice FROM thalilist WHERE id=?', 's', [$thali])->fetch_assoc()
+    : menu_owner($link);
+$current = $owner ? (menu_schedule($link, $owner, $menuId, true)[$menuId] ?? null) : null;
+if (!$current || $current['menu_type'] !== 'thaali' || $current['revision'] !== ($_POST['revision'] ?? null)) {
+    $link->rollback();
+    $target = $admin ? 'thalisearch.php?' . http_build_query([
+        'thalino' => $_POST['thalino'] ?? '', 'tiffinno' => $_POST['tiffinno'] ?? '',
+        'general' => $_POST['general'] ?? '', 'year' => $_POST['year'] ?? ''
+    ]) . '&' : 'index.php?';
+    header('Location: /fmb/users/' . $target . 'action=stale');
     exit;
 }
-$menu_date = $menu_list->fetch_assoc()['menu_date'];
+$menu_date = $current['menu_date'];
 
 date_default_timezone_set('Asia/Kolkata');
 
@@ -47,135 +61,43 @@ if ($action === 'admin_change_menu') {
 }
 
 if (in_array($action, ['change_menu', 'admin_change_menu'], true) && !empty($CurrentDate) && !empty($GivenDate) && $CurrentDate < $GivenDate) {
-    if (isset($_POST['status'])) {
-        $menu_item = [];
-        $change = 'no';
-        $sstop = 'no';
-        $tstop = 'no';
-        $rstop = 'no';
-        $rotiStop = 'no';
-
-        $menu_item_result = db_query($link, "SELECT `menu_item` FROM menu_list WHERE `menu_date` = ?", "s", [$menu_date]);
-        if ($menu_item_result->num_rows > 0) {
-            $menu_item = decode_menu_item($menu_item_result->fetch_assoc()['menu_item']);
-
-            $existingUserMenuResult = db_query($link, "SELECT `menu_item` FROM user_menu WHERE `menu_date` = ? AND `thali` = ?", "ss", [$menu_date, $thali]);
-            $existingUserMenu = $existingUserMenuResult->fetch_assoc() ?: null;
-            $currentMenuItem = $existingUserMenu !== null ? decode_menu_item($existingUserMenu['menu_item']) : $menu_item;
-
-            $thaliResult = db_query($link, "SELECT `thalisize`, `extraRoti` FROM thalilist WHERE `id` = ? LIMIT 1", "i", [(int) $thali]);
-            $thaliData = $thaliResult->fetch_assoc() ?: [];
-            $rotiSizeField = match (strtolower((string) ($thaliData['thalisize'] ?? ''))) {
-                'mini' => 'tqty',
-                'medium' => 'mqty',
-                'large' => 'lqty',
-                default => 'sqty',
-            };
-            $rotiQuantity = (int) ($menu_item['roti']['qty'] ?? $menu_item['roti'][$rotiSizeField] ?? 0);
-            $rotiMaxQuantity = (int) ($menu_item['roti'][$rotiSizeField] ?? 0);
-            if (strcasecmp(trim((string) ($menu_item['roti']['item'] ?? '')), 'Roti') === 0) {
-                $rotiMaxQuantity += max(0, (int) ($thaliData['extraRoti'] ?? 0));
+    $stopped = $current['status'] === 'stop';
+    $items = $current['menu_item'];
+    $start = isset($_POST['status']);
+    if ($start) {
+        $posted = $_POST['menu_item'] ?? [];
+        foreach ($items as $course => $item) {
+            if (!is_numeric($posted[$course]['qty'] ?? null)) {
+                $link->rollback();
+                http_response_code(422);
+                exit('Incomplete menu. Reopen the date and try again.');
             }
-            $rotiMaxQuantity = max(0, $rotiMaxQuantity);
-            $rotiQuantity = min(max(0, $rotiQuantity), $rotiMaxQuantity);
-
-            foreach (['sabji' => &$sstop, 'tarkari' => &$tstop, 'rice' => &$rstop, 'roti' => &$rotiStop] as $course => &$stopFlag) {
-                if (!empty($menu_item[$course]['item'])) {
-                    $postedQty = $course === 'roti'
-                        ? (int) ($_POST['menu_item'][$course]['qty'] ?? 0)
-                        : (float) ($_POST['menu_item'][$course]['qty'] ?? 0);
-                    if ($course === 'roti') {
-                        $postedQty = min(max(0, $postedQty), $rotiMaxQuantity);
-                        $_POST['menu_item']['roti']['qty'] = $postedQty;
-                    }
-                    if ((float) $postedQty == 0.0) {
-                        $stopFlag = 'yes';
-                        $change = 'yes';
-                    } elseif ((float) ($currentMenuItem[$course]['qty'] ?? ($course === 'roti' ? $rotiQuantity : $menu_item[$course]['qty'] ?? 0)) !== (float) $postedQty) {
-                        // BUG FIX: this used to compare with strict !== against
-                        // a raw (string) POST value, so an int(2) from the DB
-                        // vs a string "2" from the form were never equal —
-                        // $change ended up 'yes' on almost every submission
-                        // regardless of whether the quantity actually changed.
-                        $change = 'yes';
-                    }
-                } else {
-                    $stopFlag = 'yes';
-                }
-            }
-            unset($stopFlag);
+            $items[$course]['qty'] = $posted[$course]['qty'];
         }
-
-        $stop_thali = db_query($link, "SELECT id FROM stop_thali WHERE `stop_date` = ? AND `thali` = ?", "ss", [$menu_date, $thali]);
-        $msg = null;
-        if ($stop_thali->num_rows > 0) {
-            db_query($link, "DELETE FROM stop_thali WHERE `stop_date` = ? AND `thali` = ?", "ss", [$menu_date, $thali]);
-            $msg = 'start';
-        }
-
-        if ($sstop === 'yes' && $tstop === 'yes' && $rstop === 'yes') {
-            $stop_thali = db_query($link, "SELECT id FROM stop_thali WHERE `stop_date` = ? AND `thali` = ?", "ss", [$menu_date, $thali]);
-            if ($stop_thali->num_rows > 0) {
-                db_query($link, "DELETE FROM user_menu WHERE `menu_date` = ? AND `thali` = ?", "ss", [$menu_date, $thali]);
-                $resultAction = 'astop';
-            } else {
-                db_query(
-                    $link,
-                    "INSERT INTO `stop_thali` (`thali`, `stop_date`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `stop_date` = VALUES(`stop_date`)",
-                    "ss",
-                    [$thali, $menu_date]
-                );
-                db_query($link, "DELETE FROM user_menu WHERE `menu_date` = ? AND `thali` = ?", "ss", [$menu_date, $thali]);
-                $resultAction = 'stop';
-            }
-        } elseif ($change === 'yes') {
-            db_query(
-                $link,
-                "INSERT INTO `user_menu` (`thali`, `menu_date`, `menu_item`) VALUES (?, ?, ?)
-                 ON DUPLICATE KEY UPDATE `menu_item` = VALUES(`menu_item`)",
-                "sss",
-                [$thali, $menu_date, encode_menu_item($_POST['menu_item'] ?? [])]
-            );
-            $resultAction = ($msg === 'start') ? 'sedit' : 'edit';
-        } elseif ($msg === 'start') {
-            if ($existingUserMenu === null && !empty($menu_item['roti']['item'])
-                && strcasecmp(trim((string) $menu_item['roti']['item']), 'Roti') === 0
-                && (int) ($thaliData['extraRoti'] ?? 0) !== 0) {
-                $restartMenuItem = $menu_item;
-                $restartMenuItem['roti']['qty'] = $rotiQuantity;
-
-                db_query(
-                    $link,
-                    "INSERT INTO `user_menu` (`thali`, `menu_date`, `menu_item`) VALUES (?, ?, ?)",
-                    "sss",
-                    [$thali, $menu_date, encode_menu_item($restartMenuItem)]
-                );
-            }
-
-            $resultAction = 'snochange';
-        } else {
-            db_query($link, "DELETE FROM user_menu WHERE `menu_date` = ? AND `thali` = ?", "ss", [$menu_date, $thali]);
-            $resultAction = ($msg === 'start') ? 'snochange' : 'nochange';
-        }
+        $items = menu_choices($current['max_item'], $owner, $items);
+        $start = !empty($items['sabji']['qty']) || !empty($items['tarkari']['qty']) || !empty($items['rice']['qty']);
+    }
+    if (!$start) {
+        db_query($link, "INSERT INTO stop_thali (thali, stop_date) VALUES (?, ?)
+            ON DUPLICATE KEY UPDATE stop_date=VALUES(stop_date)", 'ss', [$thali, $menu_date]);
+        db_query($link, "DELETE FROM user_menu WHERE menu_date=? AND thali=?", 'ss', [$menu_date, $thali]);
+        $resultAction = $stopped ? 'astop' : 'stop';
     } else {
-        $stop_thali = db_query($link, "SELECT id FROM stop_thali WHERE `stop_date` = ? AND `thali` = ?", "ss", [$menu_date, $thali]);
-        if ($stop_thali->num_rows > 0) {
-            db_query($link, "DELETE FROM user_menu WHERE `menu_date` = ? AND `thali` = ?", "ss", [$menu_date, $thali]);
-            $resultAction = 'astop';
-        } else {
-            db_query(
-                $link,
-                "INSERT INTO `stop_thali` (`thali`, `stop_date`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `stop_date` = VALUES(`stop_date`)",
-                "ss",
-                [$thali, $menu_date]
-            );
-            db_query($link, "DELETE FROM user_menu WHERE `menu_date` = ? AND `thali` = ?", "ss", [$menu_date, $thali]);
-            $resultAction = 'stop';
+        if ($stopped) {
+            db_query($link, "DELETE FROM stop_thali WHERE stop_date=? AND thali=?", 'ss', [$menu_date, $thali]);
         }
+        if ($stopped || $items != $current['menu_item']) {
+            db_query($link, "INSERT INTO user_menu (thali, menu_date, menu_item) VALUES (?, ?, ?)
+                ON DUPLICATE KEY UPDATE menu_item=VALUES(menu_item)",
+                'sss', [$thali, $menu_date, encode_menu_item($items)]);
+        }
+        $resultAction = ($stopped ? 's' : '') . ($items == $current['menu_item'] ? 'nochange' : 'edit');
     }
 } else {
     $resultAction = 'rsvp';
 }
+
+if ($action !== 'feedback_menu') $link->commit();
 
 if ($action === 'change_menu') {
     header("Location: /fmb/users/index.php?action=" . urlencode($resultAction) . "&date=" . urlencode($menu_date));
@@ -203,6 +125,7 @@ if ($action === 'feedback_menu') {
         [$thali, $menu_date, encode_menu_item($_POST['menu_item'] ?? []), (string) ($_POST['feedback'] ?? '')]
     );
 
+    $link->commit();
     header("Location: /fmb/users/index.php?action=" . urlencode($feedbackAction) . "&date=" . urlencode($menu_date));
     exit;
 }

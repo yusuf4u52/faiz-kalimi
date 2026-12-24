@@ -10,78 +10,24 @@ include('getHijriDate.php');
 
 $today = getTodayDateHijri();
 
-/**
- * For a given thali, fetch every upcoming (today or later) menu_list entry
- * along with this thali's personal user_menu override and stop_thali
- * status for that date — 3 queries total, instead of the original design
- * (duplicated in both this file and _thalisearch_single.php) which ran up
- * to 2 extra queries PER menu date, in TWO separate near-identical loops.
- */
-function build_admin_menu_entries(mysqli $link, string $thaliId, ?string $thalisize, int $extraRoti = 0): array
+require_once __DIR__ . '/menu_state.php';
+
+function build_admin_menu_entries(mysqli $link, array $owner): array
 {
-    $menuRows = mysqli_fetch_all(
-        db_query($link, "SELECT * FROM menu_list WHERE `menu_date` >= ? AND `menu_type` = 'thaali' ORDER BY `menu_date` DESC", "s", [date('Y-m-d')]),
-        MYSQLI_ASSOC
-    );
-
-    $userMenuByDate = [];
-    $userMenuResult = db_query($link, "SELECT * FROM user_menu WHERE `thali` = ?", "s", [$thaliId]);
-    while ($row = mysqli_fetch_assoc($userMenuResult)) {
-        $userMenuByDate[$row['menu_date']] = $row;
-    }
-
-    $stoppedDates = [];
-    $stopResult = db_query($link, "SELECT `stop_date` FROM stop_thali WHERE `thali` = ?", "s", [$thaliId]);
-    while ($row = mysqli_fetch_assoc($stopResult)) {
-        $stoppedDates[$row['stop_date']] = true;
-    }
-
     $entries = [];
-    foreach ($menuRows as $menu) {
-        $menuId = $menu['id'];
-        $menuDate = $menu['menu_date'];
-        $roti_qty = null;
-        $roti_max_qty = null;
-        $baseMenuItem = decode_menu_item($menu['menu_item']);
-        $sizeKey = match ($thalisize) {
-          'Mini' => 'tqty',
-          'Medium' => 'mqty',
-          'Large' => 'lqty',
-          default => 'sqty',
-        };
-        if (!empty($baseMenuItem['roti']['item'])) {
-          $roti_max_qty = (int) ($baseMenuItem['roti'][$sizeKey] ?? 0);
-          if (strcasecmp(trim((string) $baseMenuItem['roti']['item']), 'Roti') === 0) {
-            $roti_max_qty += max(0, $extraRoti);
-          }
-          $roti_max_qty = max(0, $roti_max_qty);
-        }
-
-        if (isset($userMenuByDate[$menuDate])) {
-            $menu_item = decode_menu_item($userMenuByDate[$menuDate]['menu_item']);
-            if (array_key_exists('qty', $menu_item['roti'] ?? [])) {
-                $roti_qty = $menu_item['roti']['qty'];
-            }
-            $target = 'adminusermenu-' . $menuId;
-        } else {
-            $menu_item = $baseMenuItem;
-            if (array_key_exists($sizeKey, $menu_item['roti'] ?? [])) {
-                $roti_qty = $menu_item['roti'][$sizeKey];
-            }
-            $target = 'adminmenu-' . $menuId;
-        }
-
+    foreach (menu_schedule($link, $owner, upcomingOnly: true) as $menu) {
         $entries[] = [
-            'id' => $menuId,
-            'date' => $menuDate,
-            'menu_item' => $menu_item,
-            'roti_qty' => $roti_qty,
-            'roti_max_qty' => $roti_max_qty,
-            'target' => $target,
-            'status' => isset($stoppedDates[$menuDate]) ? 'stop' : 'start',
+            'id' => $menu['id'],
+            'revision' => $menu['revision'],
+            'date' => $menu['menu_date'],
+            'menu_item' => $menu['menu_item'],
+            'max_item' => $menu['max_item'],
+            'roti_qty' => $menu['menu_item']['roti']['qty'] ?? 0,
+            'roti_max_qty' => $menu['rotiMaxQty'],
+            'target' => 'adminmenu-' . $menu['id'],
+            'status' => $menu['status'],
         ];
     }
-
     return $entries;
 }
 
@@ -279,7 +225,7 @@ if (isset($_GET['year'])) {
     if ($resultCount === 1) {
         $values = mysqli_fetch_assoc($result);
         mysqli_free_result($result);
-        $adminMenuEntries = build_admin_menu_entries($link, (string) $values['id'], $values['thalisize'], (int) $values['extraRoti']);
+        $adminMenuEntries = build_admin_menu_entries($link, $values);
         $stopDateRanges = get_stop_date_ranges($link, (string) $values['id']);
     }
 }
@@ -397,6 +343,9 @@ if (isset($_GET['year'])) {
         </strong> is stopped successfully for sabeel no
         <strong><?php echo e($_GET['thalino'] ?? ''); ?></strong>.
       </div>
+    <?php }
+    if (($_GET['action'] ?? null) === 'stale') { ?>
+      <div class="alert alert-warning">Menu changed. Review the current menu and try again.</div>
     <?php }
     if (($_GET['action'] ?? null) === 'rsvp') { ?>
       <div class="alert alert-danger" role="alert">You can't edit the thali now because RSVP time for editing
@@ -713,6 +662,7 @@ if (isset($_GET['year'])) {
           <form id="changemenu-<?php echo (int) $entry['id']; ?>" class="form-horizontal" method="post" action="changemenu.php"
             autocomplete="off">
             <input type="hidden" name="action" value="admin_change_menu" />
+            <input type="hidden" name="revision" value="<?= $entry['revision'] ?>" />
             <input type="hidden" name="menu_id" value="<?php echo (int) $entry['id']; ?>" />
             <input type="hidden" name="thali" value="<?php echo e((string) $values['id']); ?>" />
             <input type="hidden" name="thalino" value="<?php echo e($_GET['thalino'] ?? ''); ?>" />
@@ -746,7 +696,7 @@ if (isset($_GET['year'])) {
                         value="<?php echo e($menu_item['sabji']['item'] ?? ''); ?>">
                       <div class="input-group">
                         <button class="btn btn-light btn-minus" type="button">-</button>
-                        <input type="number" class="form-control" name="menu_item[sabji][qty]" id="sabjiqty"
+                        <input type="number" class="form-control" name="menu_item[sabji][qty]" id="sabjiqty" max="<?= (float)$entry['max_item']['sabji']['qty'] ?>"
                           value="<?php echo e((string) ($menu_item['sabji']['qty'] ?? '1')); ?>"
                           min="0" readonly>
                         <button class="btn btn-light btn-plus" type="button">+</button>
@@ -762,7 +712,7 @@ if (isset($_GET['year'])) {
                         value="<?php echo e($menu_item['tarkari']['item'] ?? ''); ?>">
                       <div class="input-group">
                         <button class="btn btn-light btn-minus" type="button">-</button>
-                        <input type="number" class="form-control" name="menu_item[tarkari][qty]" id="tarkariqty"
+                        <input type="number" class="form-control" name="menu_item[tarkari][qty]" id="tarkariqty" max="<?= (float)$entry['max_item']['tarkari']['qty'] ?>"
                           value="<?php echo e((string) ($menu_item['tarkari']['qty'] ?? '1')); ?>"
                           min="0" readonly>
                         <button class="btn btn-light btn-plus" type="button">+</button>
@@ -778,7 +728,7 @@ if (isset($_GET['year'])) {
                         value="<?php echo e($menu_item['rice']['item'] ?? ''); ?>">
                       <div class="input-group">
                         <button class="btn btn-light btn-minus" type="button">-</button>
-                        <input type="number" class="form-control" name="menu_item[rice][qty]" id="riceqty"
+                        <input type="number" class="form-control" name="menu_item[rice][qty]" id="riceqty" max="<?= (float)$entry['max_item']['rice']['qty'] ?>"
                           value="<?php echo e((string) ($menu_item['rice']['qty'] ?? '1')); ?>" min="0"
                           readonly>
                         <button class="btn btn-light btn-plus" type="button">+</button>
