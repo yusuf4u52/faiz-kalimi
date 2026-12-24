@@ -19,12 +19,13 @@ final class SabeelReportRenderer
      * } $upiPayees Payee entries to collect each section; Hoob entries are
      *   matched on the Hoob name. Each entry is an array
      *   `['vpa' => '...@bank', 'payee_name' => 'Name', 'mc' => '7997']`
-     *   (payee_name and mc optional). `payee_name` is sent as UPI's `pn`
-     *   parameter and, when set, must match the name registered against the
-     *   VPA; `mc` is the 4-digit merchant category code from the bank's QR.
-     *   Only `vpa` is required before Pay/QR buttons are emitted for an entry.
-     *   An empty array disables the Pay buttons entirely (e.g. for the emailed
-     *   PDF, where the links would not be tappable anyway).
+     *   (mc optional). `payee_name` is sent as UPI's `pn` parameter, which is
+     *   mandatory in NPCI's UPI Linking Specification; `mc` is the 4-digit
+     *   merchant category code from the bank's QR (optional in NPCI's spec,
+     *   required by Google Pay's merchant intent docs). Both `vpa` and
+     *   `payee_name` are required before Pay/QR buttons are emitted for an
+     *   entry. An empty array disables the Pay buttons entirely (e.g. for the
+     *   emailed PDF, where the links would not be tappable anyway).
      */
     /** Set while rendering whenever a Pay link is emitted (see payCell). */
     private bool $hasPayLinks = false;
@@ -404,37 +405,39 @@ HTML;
     }
 
     /**
-     * Builds a NPCI-compliant upi:// deep link. `pa` is the routing key,
-     * `pn` is the optional payee name (explicitly configured per payee, never
-     * inferred from the report's org name), and `tr` is a unique numeric-only
-     * transaction reference required for merchant VPAs and dynamic links with
-     * an amount. When configured, `mc` carries the merchant category code
-     * supplied by the bank's QR.
+     * Builds a NPCI-compliant upi:// deep link. `pa` is the routing key, `pn`
+     * is the payee name (mandatory per NPCI's UPI Linking Specification), and
+     * `tr` is a unique numeric-only transaction reference required for
+     * merchant transactions and dynamic links. When configured, `mc` carries
+     * the merchant category code supplied by the bank's QR.
      *
-     * Google Pay treats `mc` as mandatory for merchant/business VPAs, so an
-     * HDFC/UPI "receiver VPA unavailable" error can occur when it is omitted.
+     * Since 30 June 2025 (NPCI OC 101A/2025-26), UPI apps display only the
+     * bank-registered beneficiary name from Validate Address API, not `pn`.
+     * Google Pay's merchant intent docs require `mc`, so we pass the exact
+     * MCC decoded from each bank standee.
      *
      * @param array{vpa: string, payee_name: string, mc: string} $payee
      */
     private function upiPayLink(array $payee, float $amount, string $note): string
     {
-        // Whole rupees avoid parsing issues in UPI apps that reject ".00";
-        // paise are kept when the amount actually has a fractional part.
+        // NPCI's spec asks for a decimal amount and its own examples use bare
+        // integers (e.g. am=10); Google Pay allows up to two decimal digits.
+        // Omit ".00" for whole rupees, keep paise when actually present.
         $formattedAmount = number_format($amount, 2, '.', '');
         if (str_ends_with($formattedAmount, '.00')) {
             $formattedAmount = substr($formattedAmount, 0, -3);
         }
 
-        $params = ['pa' => $payee['vpa']];
-        if ($payee['payee_name'] !== '') {
-            $params['pn'] = $payee['payee_name'];
-        }
-        $params['cu'] = 'INR';
-        $params['am'] = $formattedAmount;
-        // UPI's note field is limited to 50 characters.
-        $params['tn'] = mb_substr($note, 0, 50);
-        // Unique numeric-only transaction reference; 20 chars, max 35 in the UPI spec.
-        $params['tr'] = date('ymdHis') . str_pad((string) random_int(0, 99999999), 8, '0', STR_PAD_LEFT);
+        $params = [
+            'pa' => $payee['vpa'],
+            'pn' => $payee['payee_name'],
+            'cu' => 'INR',
+            'am' => $formattedAmount,
+            // UPI's note field is limited to 50 characters.
+            'tn' => mb_substr($note, 0, 50),
+            // Unique numeric-only transaction reference; 20 chars, max 35 in the UPI spec.
+            'tr' => date('ymdHis') . str_pad((string) random_int(0, 99999999), 8, '0', STR_PAD_LEFT),
+        ];
 
         if ($payee['mc'] !== '') {
             $params['mc'] = $payee['mc'];
@@ -475,8 +478,8 @@ HTML;
     }
 
     /**
-     * Only a VPA is required; payee name and merchant category code are sent
-     * when configured, otherwise the UPI app resolves them from the VPA.
+     * Both VPA and payee name are required: NPCI marks `pa` and `pn` as
+     * mandatory in both static and dynamic UPI deep links. `mc` is optional.
      *
      * @param mixed $entry
      * @return array{vpa: string, payee_name: string, mc: string}|null
@@ -488,11 +491,11 @@ HTML;
         }
 
         $vpa = trim((string) ($entry['vpa'] ?? ''));
-        if ($vpa === '') {
+        $payeeName = trim((string) ($entry['payee_name'] ?? ''));
+        if ($vpa === '' || $payeeName === '') {
             return null;
         }
 
-        $payeeName = trim((string) ($entry['payee_name'] ?? ''));
         $mc = trim((string) ($entry['mc'] ?? ''));
 
         return [
