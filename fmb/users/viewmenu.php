@@ -10,6 +10,16 @@ if ($takesFmb) {
   if ($flashAction === 'stale') { ?>
     <div class="alert alert-warning">The menu changed. Your changes were not saved. Reopen the date and review the latest menu.</div>
   <?php }
+  if (in_array($flashAction, ['restored', 'srestored', 'partial_restore', 'spartial_restore'], true)) { ?>
+    <div class="alert alert-success" role="alert">
+      <?php if (str_starts_with($flashAction, 's')) echo 'Thali restarted. '; ?>
+      <?php if (str_ends_with($flashAction, 'partial_restore')) { ?>
+        Selected quantities restored for <strong><?= $flashDateFormatted ?></strong>. Your other changes are saved.
+      <?php } else { ?>
+        Original quantities restored for <strong><?= $flashDateFormatted ?></strong>.
+      <?php } ?>
+    </div>
+  <?php }
   if ($flashAction === 'edit') { ?>
     <div class="alert alert-success" role="alert">Thali of <strong><?php echo $flashDateFormatted; ?></strong> is edited successfully.</div>
   <?php }

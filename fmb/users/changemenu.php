@@ -86,12 +86,18 @@ if (in_array($action, ['change_menu', 'admin_change_menu'], true) && !empty($Cur
         if ($stopped) {
             db_query($link, "DELETE FROM stop_thali WHERE stop_date=? AND thali=?", 'ss', [$menu_date, $thali]);
         }
-        if ($stopped || $items != $current['menu_item']) {
+        $defaults = menu_choices($current['max_item'], $owner);
+        $outcome = menu_save_action($current['menu_item'], $items, $defaults);
+        // Keep rows needed by kitchen reports for standing rice and roti preferences.
+        $standard = menu_choices($current['max_item'], array_replace($owner, ['lessRice' => 0, 'extraRoti' => 0]));
+        if ($items == $defaults && $defaults == $standard) {
+            db_query($link, "DELETE FROM user_menu WHERE menu_date=? AND thali=?", 'ss', [$menu_date, $thali]);
+        } elseif ($stopped || $outcome !== 'nochange') {
             db_query($link, "INSERT INTO user_menu (thali, menu_date, menu_item) VALUES (?, ?, ?)
                 ON DUPLICATE KEY UPDATE menu_item=VALUES(menu_item)",
                 'sss', [$thali, $menu_date, encode_menu_item($items)]);
         }
-        $resultAction = ($stopped ? 's' : '') . ($items == $current['menu_item'] ? 'nochange' : 'edit');
+        $resultAction = ($stopped ? 's' : '') . $outcome;
     }
 } else {
     $resultAction = 'rsvp';

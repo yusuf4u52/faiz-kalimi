@@ -50,6 +50,16 @@ function menu_choices(array $base, array $owner, array $saved = []): array
     return $items;
 }
 
+function menu_save_action(array $before, array $after, array $defaults): string
+{
+    if ($before == $after) return 'nochange';
+    if ($after == $defaults) return 'restored';
+    foreach ($after as $key => $dish) {
+        if ($dish != $before[$key] && $dish != $defaults[$key]) return 'edit';
+    }
+    return 'partial_restore';
+}
+
 // Only carry edits forward for unchanged dishes and published portions.
 function republished_choices(array $previous, array $next, array $owner, array $saved): array
 {

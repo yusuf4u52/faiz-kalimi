@@ -303,6 +303,14 @@ if (isset($_GET['year'])) {
         <strong><?php echo e($_GET['thalino'] ?? ''); ?></strong>
       </div>
     <?php }
+    if (in_array($_GET['action'] ?? null, ['restored', 'srestored', 'partial_restore', 'spartial_restore'], true)) { ?>
+      <div class="alert alert-success" role="alert">
+        <?php if (str_starts_with($_GET['action'], 's')) echo 'Thali restarted. '; ?>
+        <?= str_ends_with($_GET['action'], 'partial_restore') ? 'Selected quantities restored. Other changes remain saved' : 'Original quantities restored' ?>
+        for sabeel no <strong><?= e($_GET['thalino'] ?? '') ?></strong> on
+        <strong><?= e(date('d M Y', strtotime($_GET['date'] ?? ''))) ?></strong>.
+      </div>
+    <?php }
     if (($_GET['action'] ?? null) === 'edit') { ?>
       <div class="alert alert-success" role="alert">Thali of
         <strong><?php echo e(date('d M Y', strtotime($_GET['date'] ?? ''))); ?></strong> is edited successfully for sabeel
