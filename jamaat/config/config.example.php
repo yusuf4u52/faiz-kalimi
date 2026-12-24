@@ -24,15 +24,19 @@ return [
         // has none). On phones/tablets each row shows the direct Pay link and
         // a QR button; on laptops/desktops the Pay link is hidden and only the
         // QR button is shown. Each entry is
-        //   ['vpa' => '...@bank', 'payee_name' => 'Exact name', 'mc' => '5411']
-        // where `mc` is optional. Both `vpa` and `payee_name` are required for
-        // that section's controls to render; leave empty/omit to hide them.
+        //   ['vpa' => '...@bank', 'payee_name' => 'Exact name', 'mc' => '7997']
+        // where `payee_name` and `mc` are optional; `vpa` is required for that
+        // section's controls to render. `payee_name` must match the name
+        // registered against the VPA when supplied, and `mc` is the 4-digit
+        // merchant category code printed/encoded in the bank's QR (Google Pay
+        // requires it for merchant VPAs, e.g. HDFC's 7997 for Sabeel).
         // Hoob entries are matched against the Hoob name ignoring case,
         // spacing and punctuation, so add spelling variants as separate keys.
         'upi' => [
             'sabeel' => [
                 'vpa' => '',
                 'payee_name' => '',
+                // 'mc' => '7997',
             ],
             'faiz' => [
                 'vpa' => '',

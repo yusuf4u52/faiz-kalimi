@@ -16,12 +16,14 @@ final class SabeelReportRenderer
      *     faiz?: mixed,
      *     madresa?: mixed,
      *     hoob?: array<string, mixed>
-     * } $upiPayees VPA/payee entries to collect each section; Hoob entries are
+     * } $upiPayees Payee entries to collect each section; Hoob entries are
      *   matched on the Hoob name. Each entry is an array
-     *   `['vpa' => '...@bank', 'payee_name' => 'Name', 'mc' => '5411']`
-     *   (mc optional). `payee_name` is sent as UPI's `pn` parameter and is
-     *   required before any Pay/QR buttons are emitted for that entry. An
-     *   empty array disables the Pay buttons entirely (e.g. for the emailed
+     *   `['vpa' => '...@bank', 'payee_name' => 'Name', 'mc' => '7997']`
+     *   (payee_name and mc optional). `payee_name` is sent as UPI's `pn`
+     *   parameter and, when set, must match the name registered against the
+     *   VPA; `mc` is the 4-digit merchant category code from the bank's QR.
+     *   Only `vpa` is required before Pay/QR buttons are emitted for an entry.
+     *   An empty array disables the Pay buttons entirely (e.g. for the emailed
      *   PDF, where the links would not be tappable anyway).
      */
     /** Set while rendering whenever a Pay link is emitted (see payCell). */
@@ -403,25 +405,36 @@ HTML;
 
     /**
      * Builds a NPCI-compliant upi:// deep link. `pa` is the routing key,
-     * `pn` is the payee name (explicitly configured per payee, never inferred
-     * from the report's org name), and `tr` is a unique transaction reference
-     * required for merchant VPAs and dynamic links with an amount. When
-     * configured, `mc` carries the merchant category code.
+     * `pn` is the optional payee name (explicitly configured per payee, never
+     * inferred from the report's org name), and `tr` is a unique numeric-only
+     * transaction reference required for merchant VPAs and dynamic links with
+     * an amount. When configured, `mc` carries the merchant category code
+     * supplied by the bank's QR.
+     *
+     * Google Pay treats `mc` as mandatory for merchant/business VPAs, so an
+     * HDFC/UPI "receiver VPA unavailable" error can occur when it is omitted.
      *
      * @param array{vpa: string, payee_name: string, mc: string} $payee
      */
     private function upiPayLink(array $payee, float $amount, string $note): string
     {
-        $params = [
-            'pa' => $payee['vpa'],
-            'pn' => $payee['payee_name'],
-            'cu' => 'INR',
-            'am' => number_format($amount, 2, '.', ''),
-            // UPI's note field is limited to 50 characters.
-            'tn' => mb_substr($note, 0, 50),
-            // Unique transaction reference; max 35 chars in the UPI spec.
-            'tr' => 'SBL' . strtoupper(bin2hex(random_bytes(8))),
-        ];
+        // Whole rupees avoid parsing issues in UPI apps that reject ".00";
+        // paise are kept when the amount actually has a fractional part.
+        $formattedAmount = number_format($amount, 2, '.', '');
+        if (str_ends_with($formattedAmount, '.00')) {
+            $formattedAmount = substr($formattedAmount, 0, -3);
+        }
+
+        $params = ['pa' => $payee['vpa']];
+        if ($payee['payee_name'] !== '') {
+            $params['pn'] = $payee['payee_name'];
+        }
+        $params['cu'] = 'INR';
+        $params['am'] = $formattedAmount;
+        // UPI's note field is limited to 50 characters.
+        $params['tn'] = mb_substr($note, 0, 50);
+        // Unique numeric-only transaction reference; 20 chars, max 35 in the UPI spec.
+        $params['tr'] = date('ymdHis') . str_pad((string) random_int(0, 99999999), 8, '0', STR_PAD_LEFT);
 
         if ($payee['mc'] !== '') {
             $params['mc'] = $payee['mc'];
@@ -462,8 +475,8 @@ HTML;
     }
 
     /**
-     * Each configured payee must provide both a VPA and an explicit payee name;
-     * missing either hides that section's Pay/QR controls.
+     * Only a VPA is required; payee name and merchant category code are sent
+     * when configured, otherwise the UPI app resolves them from the VPA.
      *
      * @param mixed $entry
      * @return array{vpa: string, payee_name: string, mc: string}|null
@@ -475,11 +488,11 @@ HTML;
         }
 
         $vpa = trim((string) ($entry['vpa'] ?? ''));
-        $payeeName = trim((string) ($entry['payee_name'] ?? ''));
-        if ($vpa === '' || $payeeName === '') {
+        if ($vpa === '') {
             return null;
         }
 
+        $payeeName = trim((string) ($entry['payee_name'] ?? ''));
         $mc = trim((string) ($entry['mc'] ?? ''));
 
         return [
