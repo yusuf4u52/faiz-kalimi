@@ -75,12 +75,10 @@ if (in_array($action, ['change_menu', 'admin_change_menu'], true) && !empty($Cur
             $items[$course]['qty'] = $posted[$course]['qty'];
         }
         $items = menu_choices($current['max_item'], $owner, $items);
-        $start = !empty($items['sabji']['qty']) || !empty($items['tarkari']['qty']) || !empty($items['rice']['qty']);
+        $start = !menu_should_stop($items);
     }
     if (!$start) {
-        db_query($link, "INSERT INTO stop_thali (thali, stop_date) VALUES (?, ?)
-            ON DUPLICATE KEY UPDATE stop_date=VALUES(stop_date)", 'ss', [$thali, $menu_date]);
-        db_query($link, "DELETE FROM user_menu WHERE menu_date=? AND thali=?", 'ss', [$menu_date, $thali]);
+        save_menu_choices($link, $menu_date, $owner, $current['max_item'], null);
         $resultAction = $stopped ? 'astop' : 'stop';
     } else {
         if ($stopped) {
@@ -88,15 +86,7 @@ if (in_array($action, ['change_menu', 'admin_change_menu'], true) && !empty($Cur
         }
         $defaults = menu_choices($current['max_item'], $owner);
         $outcome = menu_save_action($current['menu_item'], $items, $defaults);
-        // Keep rows needed by kitchen reports for standing rice and roti preferences.
-        $standard = menu_choices($current['max_item'], array_replace($owner, ['lessRice' => 0, 'extraRoti' => 0]));
-        if ($items == $defaults && $defaults == $standard) {
-            db_query($link, "DELETE FROM user_menu WHERE menu_date=? AND thali=?", 'ss', [$menu_date, $thali]);
-        } elseif ($stopped || $outcome !== 'nochange') {
-            db_query($link, "INSERT INTO user_menu (thali, menu_date, menu_item) VALUES (?, ?, ?)
-                ON DUPLICATE KEY UPDATE menu_item=VALUES(menu_item)",
-                'sss', [$thali, $menu_date, encode_menu_item($items)]);
-        }
+        save_menu_choices($link, $menu_date, $owner, $current['max_item'], $items);
         $resultAction = ($stopped ? 's' : '') . $outcome;
     }
 } else {

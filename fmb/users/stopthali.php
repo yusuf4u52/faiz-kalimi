@@ -1,7 +1,7 @@
 <?php
 include('connection.php');
 include('_authCheck.php');
-require_once('helpers.php');
+require_once __DIR__ . '/menu_state.php';
 
 function getAllDates(string $startingDate, string $endingDate): array
 {
@@ -30,61 +30,43 @@ function parsePostedDate(mixed $value): ?string
     return null;
 }
 
-/**
- * Restore the Roti override for restarted dates when a thali has extra Roti.
- * Existing user_menu rows are custom choices and must not be changed.
- */
-function restoreExtraRotiMenus(mysqli $link, string $thali, string $startDate, string $endDate): void
+function change_thali_range(mysqli $link, string $thali, string $start, string $end, bool $stop): void
 {
-    $thaliResult = db_query($link, "SELECT `thalisize`, `extraRoti` FROM thalilist WHERE `id` = ? LIMIT 1", "i", [(int) $thali]);
-    $thaliData = $thaliResult->fetch_assoc();
-    if (!$thaliData || (int) $thaliData['extraRoti'] === 0) {
-        return;
-    }
-
-    $existingDates = [];
-    $existingMenus = db_query(
-        $link,
-        "SELECT `menu_date` FROM user_menu WHERE `thali` = ? AND `menu_date` BETWEEN ? AND ?",
-        "sss",
-        [$thali, $startDate, $endDate]
-    );
-    while ($existingMenu = mysqli_fetch_assoc($existingMenus)) {
-        $existingDates[$existingMenu['menu_date']] = true;
-    }
-
-    $rotiSizeField = match (strtolower((string) $thaliData['thalisize'])) {
-        'mini' => 'tqty',
-        'medium' => 'mqty',
-        'large' => 'lqty',
-        default => 'sqty',
-    };
-    $menus = db_query(
-        $link,
-        "SELECT `menu_date`, `menu_item` FROM menu_list WHERE `menu_type` = 'thaali' AND `menu_date` BETWEEN ? AND ?",
-        "ss",
-        [$startDate, $endDate]
-    );
-
-    while ($menu = mysqli_fetch_assoc($menus)) {
-        if (isset($existingDates[$menu['menu_date']])) {
-            continue;
+    $link->begin_transaction();
+    try {
+        // Lock published menus first, as in individual edits and republication.
+        $menus = db_query($link, "SELECT menu_date, menu_item FROM menu_list
+            WHERE menu_type='thaali' AND menu_date BETWEEN ? AND ? FOR UPDATE", 'ss', [$start, $end]);
+        $range = [$thali, $start, $end];
+        if ($stop) {
+            $dates = getAllDates($start, $end);
+            $values = implode(',', array_fill(0, count($dates), '(?, ?)'));
+            $params = [];
+            foreach ($dates as $date) {
+                $params[] = $thali;
+                $params[] = $date;
+            }
+            db_query($link, "INSERT INTO stop_thali (thali, stop_date) VALUES $values
+                ON DUPLICATE KEY UPDATE stop_date=VALUES(stop_date)", str_repeat('ss', count($dates)), $params);
+            db_query($link, "DELETE FROM user_menu WHERE thali=? AND menu_date BETWEEN ? AND ?", 'sss', $range);
+        } else {
+            $owner = db_query($link, "SELECT id, thalisize, extraRoti, lessRice FROM thalilist WHERE id=? FOR UPDATE",
+                's', [$thali])->fetch_assoc();
+            $rows = db_query($link, "SELECT stop_date FROM stop_thali
+                WHERE thali=? AND stop_date BETWEEN ? AND ? FOR UPDATE", 'sss', $range);
+            $stopped = array_column($rows->fetch_all(MYSQLI_ASSOC), 'stop_date', 'stop_date');
+            db_query($link, "DELETE FROM stop_thali WHERE thali=? AND stop_date BETWEEN ? AND ?", 'sss', $range);
+            while ($owner && ($menu = $menus->fetch_assoc())) {
+                $date = $menu['menu_date'];
+                if (!isset($stopped[$date])) continue;
+                $base = decode_menu_item($menu['menu_item']);
+                save_menu_choices($link, $date, $owner, $base, menu_choices($base, $owner));
+            }
         }
-
-        $menuItem = decode_menu_item($menu['menu_item']);
-        if (strcasecmp(trim((string) ($menuItem['roti']['item'] ?? '')), 'Roti') !== 0) {
-            continue;
-        }
-
-        $menuItem['roti']['qty'] = (int) ($menuItem['roti']['qty'] ?? $menuItem['roti'][$rotiSizeField] ?? 0)
-            + max(0, (int) $thaliData['extraRoti']);
-
-        db_query(
-            $link,
-            "INSERT INTO user_menu (`thali`, `menu_date`, `menu_item`) VALUES (?, ?, ?)",
-            "sss",
-            [$thali, $menu['menu_date'], encode_menu_item($menuItem)]
-        );
+        $link->commit();
+    } catch (Throwable $error) {
+        $link->rollback();
+        throw $error;
     }
 }
 
@@ -96,7 +78,7 @@ $endDate = parsePostedDate($_POST['end_date'] ?? null);
 $selfServiceActions = ['stop_thali', 'start_thali', 'stop_date_thali'];
 $adminActions = ['admin_stop_thali', 'admin_start_thali'];
 
-if (!$action || !$thali || !$startDate || !$endDate) {
+if (!$action || !$thali || !$startDate || !$endDate || $startDate > $endDate) {
     header("Location: /fmb/users/index.php");
     exit;
 }
@@ -126,26 +108,7 @@ if (in_array($action, ['admin_stop_thali', 'admin_start_thali'], true)) {
 
 if (in_array($action, ['stop_thali', 'stop_date_thali', 'admin_stop_thali'], true)) {
     if ($CurrentDate < $GivenDate) {
-        $dates = getAllDates($startDate, $endDate);
-
-        // Single multi-row upsert instead of one SELECT+INSERT/UPDATE per
-        // date. Relies on the UNIQUE KEY (thali, stop_date) added in
-        // schema-modernization.sql.
-        $rowPlaceholders = implode(',', array_fill(0, count($dates), '(?, ?)'));
-        $types = str_repeat('ss', count($dates));
-        $params = [];
-        foreach ($dates as $date) {
-            $params[] = $thali;
-            $params[] = $date;
-        }
-        db_query(
-            $link,
-            "INSERT INTO stop_thali (`thali`, `stop_date`) VALUES $rowPlaceholders
-             ON DUPLICATE KEY UPDATE `stop_date` = VALUES(`stop_date`)",
-            $types,
-            $params
-        );
-
+        change_thali_range($link, $thali, $startDate, $endDate, true);
         $resultAction = 'srange';
     } else {
         $resultAction = 'srsvp';
@@ -174,13 +137,7 @@ if (in_array($action, ['stop_thali', 'stop_date_thali', 'admin_stop_thali'], tru
 
 if (in_array($action, ['start_thali', 'admin_start_thali'], true)) {
     if ($CurrentDate < $GivenDate) {
-        db_query(
-            $link,
-            "DELETE FROM stop_thali WHERE `thali` = ? AND `stop_date` BETWEEN ? AND ?",
-            "sss",
-            [$thali, $startDate, $endDate]
-        );
-        restoreExtraRotiMenus($link, $thali, $startDate, $endDate);
+        change_thali_range($link, $thali, $startDate, $endDate, false);
         $resultAction = 'start';
     } else {
         $resultAction = 'srsvp';

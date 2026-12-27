@@ -71,7 +71,7 @@ $list = db_query(
 );
 
 // First column is the "#" counter that main.js fills in for #transporterlist.
-$headings = ['#', 'Sabeel No', 'Thali No', 'Contact', 'Whatsapp', 'ITS No', 'Name', 'Previous Hub', 'Current Hub',
+$headings = ['Sabeel No', 'Thali No', 'Contact', 'Whatsapp', 'ITS No', 'Name', 'Previous Hub', 'Current Hub',
     'Pending', 'Paid', 'Last Payment', 'Payment Date', 'Paid %', 'Wing/Flat', 'Society'];
 ?>
 
@@ -89,7 +89,6 @@ $headings = ['#', 'Sabeel No', 'Thali No', 'Contact', 'Whatsapp', 'ITS No', 'Nam
                             <tbody>
                                 <?php $n = 0; while ($v = mysqli_fetch_assoc($list)) { $n++; ?>
                                     <tr>
-                                        <td><?php echo $n; ?></td>
                                         <td><?php echo e($v['Thali']); ?></td>
                                         <td><?php echo e($v['tiffinno']); ?></td>
                                         <td><a href="tel:<?php echo e($v['CONTACT']); ?>"><?php echo e($v['CONTACT']); ?></a></td>

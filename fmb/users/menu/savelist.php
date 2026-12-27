@@ -124,21 +124,21 @@ try {
     if ($menuType === 'miqaat') {
         db_query($link, "DELETE FROM user_menu WHERE menu_date=?", 's', [$menuDate]);
     } else {
+        db_query($link, "DELETE u FROM user_menu u JOIN stop_thali s
+            ON s.thali=u.thali AND s.stop_date=u.menu_date WHERE u.menu_date=?", 's', [$menuDate]);
         // Include both existing selections and households with automatic defaults.
         $rows = db_query($link, "SELECT t.id, t.thalisize, t.extraRoti, t.lessRice, u.menu_item
             FROM thalilist t LEFT JOIN user_menu u ON u.thali=t.id AND u.menu_date=?
             LEFT JOIN stop_thali s ON s.thali=t.id AND s.stop_date=?
-            WHERE u.thali IS NOT NULL OR (s.thali IS NULL AND
-                ((t.lessRice>0 AND ?=1) OR (t.extraRoti!=0 AND ?=1))) FOR UPDATE",
-            'ssii', [$menuDate, $menuDate, isset($menu_item['rice']), isset($menu_item['roti'])]);
+            WHERE s.thali IS NULL AND (u.thali IS NOT NULL OR
+                (t.Active IS NOT NULL AND t.hardstop != 1 AND t.thalisize IN ('Mini','Small','Medium','Large','Friday')
+                 AND ((t.lessRice>0 AND ?=1) OR (t.extraRoti!=0 AND ?=1) OR ?=1))) FOR UPDATE",
+            'ssiii', [$menuDate, $menuDate, isset($menu_item['rice']), isset($menu_item['roti']), menu_should_stop($menu_item)]);
         $previous = decode_menu_item($old['menu_item'] ?? null);
         while ($owner = $rows->fetch_assoc()) {
             $saved = decode_menu_item($owner['menu_item']);
             $choices = republished_choices($previous, $menu_item, $owner, $saved);
-            if ($owner['menu_item'] === null && $choices == menu_choices($menu_item, array_replace($owner, ['extraRoti'=>0,'lessRice'=>0]))) continue;
-            db_query($link, "INSERT INTO user_menu (thali, menu_date, menu_item) VALUES (?, ?, ?)
-                ON DUPLICATE KEY UPDATE menu_item=VALUES(menu_item)",
-                'sss', [$owner['id'], $menuDate, encode_menu_item($choices)]);
+            save_menu_choices($link, $menuDate, $owner, $menu_item, $choices, $owner['menu_item'] !== null);
         }
     }
     $link->commit();

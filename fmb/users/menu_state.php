@@ -60,20 +60,60 @@ function menu_save_action(array $before, array $after, array $defaults): string
     return 'partial_restore';
 }
 
-// Only carry edits forward for unchanged dishes and published portions.
+function menu_should_stop(array $items): bool
+{
+    foreach (['sabji', 'tarkari', 'rice'] as $key) {
+        if (($items[$key]['qty'] ?? 0) > 0) return false;
+    }
+    return true;
+}
+
+// Compare against personal defaults so standing preferences are applied exactly once.
 function republished_choices(array $previous, array $next, array $owner, array $saved): array
 {
-    foreach ($saved as $key => $choice) {
-        $before = $previous[$key] ?? [];
-        $after = $next[$key] ?? [];
-        $quantityChanged = $key === 'roti'
-            ? roti_limit($previous, $owner) !== roti_limit($next, $owner)
-            : (float)($before['qty'] ?? 0) !== (float)($after['qty'] ?? 0);
-        if ($quantityChanged || ($before['item'] ?? null) !== ($after['item'] ?? null)) {
-            unset($saved[$key]);
+    $old = menu_choices($previous, $owner);
+    $new = menu_choices($next, $owner);
+    $names = static fn(array $items) => array_map(
+        static fn(array $dish) => strtolower(trim($dish['item'])), $items
+    );
+    $before = $names($old);
+    $after = $names($new);
+    $overrides = [];
+    foreach ($after as $key => $name) {
+        $source = $key;
+        if (($before[$key] ?? null) !== $name) {
+            // Only follow unambiguous moves between dabba categories.
+            $matches = array_keys($before, $name, true);
+            if (count($matches) !== 1 || count(array_keys($after, $name, true)) !== 1
+                || $key === 'roti' || $matches[0] === 'roti') continue;
+            $source = $matches[0];
+        }
+        $choice = $saved[$source] ?? [];
+        if (strtolower(trim($choice['item'] ?? '')) !== $name || !is_numeric($choice['qty'] ?? null)
+            || (float)$choice['qty'] === (float)$old[$source]['qty']) continue;
+        $overrides[$key] = ['item' => $new[$key]['item'], 'qty' => $choice['qty']];
+    }
+    return menu_choices($next, $owner, $overrides);
+}
+
+// Caller owns the transaction. A null selection is an explicit stop.
+function save_menu_choices(mysqli $link, string $date, array $owner, array $base, ?array $items, bool $hasRow = true): void
+{
+    $id = $owner['id'];
+    if ($items === null || menu_should_stop($items)) {
+        db_query($link, "INSERT INTO stop_thali (thali, stop_date) VALUES (?, ?)
+            ON DUPLICATE KEY UPDATE stop_date=VALUES(stop_date)", 'ss', [$id, $date]);
+    } else {
+        $standard = menu_choices($base, array_replace($owner, ['extraRoti'=>0, 'lessRice'=>0]));
+        // Keep overrides that would revert to a different personal default on reload.
+        if ($items != $standard || $items != menu_choices($base, $owner)) {
+            db_query($link, "INSERT INTO user_menu (thali, menu_date, menu_item) VALUES (?, ?, ?)
+                ON DUPLICATE KEY UPDATE menu_item=VALUES(menu_item)",
+                'sss', [$id, $date, encode_menu_item($items)]);
+            return;
         }
     }
-    return menu_choices($next, $owner, $saved);
+    if ($hasRow) db_query($link, "DELETE FROM user_menu WHERE menu_date=? AND thali=?", 'ss', [$date, $id]);
 }
 
 function menu_schedule(mysqli $link, array $owner, ?int $id = null, bool $lock = false, bool $upcomingOnly = false): array
