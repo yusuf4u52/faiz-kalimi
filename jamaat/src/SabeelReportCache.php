@@ -9,12 +9,33 @@ namespace JamaatReport;
  * under a cache directory. Building a statement means live per-member Faiz/Hoob
  * lookups on JamaatOnline (see SabeelReportBuilder), far more expensive than
  * reading back an already-built report, so jamaat/index.php serves the cached
- * copy when it exists and only rebuilds on a cache miss or an explicit refresh.
+ * copy when it exists and only rebuilds on a cache miss, a new day, or an
+ * explicit refresh. A statement is only valid for the calendar day it was
+ * generated on, since dues change from day to day.
  */
 final class SabeelReportCache
 {
     public function __construct(private string $dir)
     {
+    }
+
+    /**
+     * A cached statement is invalid once the calendar day rolls over, so the
+     * first view on a new day rebuilds it instead of showing yesterday's dues.
+     * The old file is left in place as a fallback if that build fails.
+     *
+     * @param array{generatedAt: int, fiscalYearLabel: string, report: array} $entry
+     */
+    public function isValidForToday(array $entry, ?int $now = null): bool
+    {
+        $generatedAt = (int) ($entry['generatedAt'] ?? 0);
+        if ($generatedAt <= 0) {
+            return false;
+        }
+
+        $now ??= time();
+
+        return date('Y-m-d', $generatedAt) === date('Y-m-d', $now);
     }
 
     /**

@@ -16,13 +16,16 @@ final class SabeelReportRenderer
      *     faiz?: mixed,
      *     madresa?: mixed,
      *     hoob?: array<string, mixed>
-     * } $upiPayees VPA/payee entries to collect each section; Hoob entries are
+     * } $upiPayees Payee entries to collect each section; Hoob entries are
      *   matched on the Hoob name. Each entry is an array
-     *   `['vpa' => '...@bank', 'payee_name' => 'Name', 'mc' => '5411']`
-     *   (mc optional). `payee_name` is sent as UPI's `pn` parameter and is
-     *   required before any Pay/QR buttons are emitted for that entry. An
-     *   empty array disables the Pay buttons entirely (e.g. for the emailed
-     *   PDF, where the links would not be tappable anyway).
+     *   `['vpa' => '...@bank', 'payee_name' => 'Name', 'mc' => '7997']`
+     *   (mc optional). `payee_name` is sent as UPI's `pn` parameter, which is
+     *   mandatory in NPCI's UPI Linking Specification; `mc` is the 4-digit
+     *   merchant category code from the bank's QR (optional in NPCI's spec,
+     *   required by Google Pay's merchant intent docs). Both `vpa` and
+     *   `payee_name` are required before Pay/QR buttons are emitted for an
+     *   entry. An empty array disables the Pay buttons entirely (e.g. for the
+     *   emailed PDF, where the links would not be tappable anyway).
      */
     /** Set while rendering whenever a Pay link is emitted (see payCell). */
     private bool $hasPayLinks = false;
@@ -402,25 +405,38 @@ HTML;
     }
 
     /**
-     * Builds a NPCI-compliant upi:// deep link. `pa` is the routing key,
-     * `pn` is the payee name (explicitly configured per payee, never inferred
-     * from the report's org name), and `tr` is a unique transaction reference
-     * required for merchant VPAs and dynamic links with an amount. When
-     * configured, `mc` carries the merchant category code.
+     * Builds a NPCI-compliant upi:// deep link. `pa` is the routing key, `pn`
+     * is the payee name (mandatory per NPCI's UPI Linking Specification), and
+     * `tr` is a unique numeric-only transaction reference required for
+     * merchant transactions and dynamic links. When configured, `mc` carries
+     * the merchant category code supplied by the bank's QR.
+     *
+     * Since 30 June 2025 (NPCI OC 101A/2025-26), UPI apps display only the
+     * bank-registered beneficiary name from Validate Address API, not `pn`.
+     * Google Pay's merchant intent docs require `mc`, so we pass the exact
+     * MCC decoded from each bank standee.
      *
      * @param array{vpa: string, payee_name: string, mc: string} $payee
      */
     private function upiPayLink(array $payee, float $amount, string $note): string
     {
+        // NPCI's spec asks for a decimal amount and its own examples use bare
+        // integers (e.g. am=10); Google Pay allows up to two decimal digits.
+        // Omit ".00" for whole rupees, keep paise when actually present.
+        $formattedAmount = number_format($amount, 2, '.', '');
+        if (str_ends_with($formattedAmount, '.00')) {
+            $formattedAmount = substr($formattedAmount, 0, -3);
+        }
+
         $params = [
             'pa' => $payee['vpa'],
             'pn' => $payee['payee_name'],
             'cu' => 'INR',
-            'am' => number_format($amount, 2, '.', ''),
+            'am' => $formattedAmount,
             // UPI's note field is limited to 50 characters.
             'tn' => mb_substr($note, 0, 50),
-            // Unique transaction reference; max 35 chars in the UPI spec.
-            'tr' => 'SBL' . strtoupper(bin2hex(random_bytes(8))),
+            // Unique numeric-only transaction reference; 20 chars, max 35 in the UPI spec.
+            'tr' => date('ymdHis') . str_pad((string) random_int(0, 99999999), 8, '0', STR_PAD_LEFT),
         ];
 
         if ($payee['mc'] !== '') {
@@ -462,8 +478,8 @@ HTML;
     }
 
     /**
-     * Each configured payee must provide both a VPA and an explicit payee name;
-     * missing either hides that section's Pay/QR controls.
+     * Both VPA and payee name are required: NPCI marks `pa` and `pn` as
+     * mandatory in both static and dynamic UPI deep links. `mc` is optional.
      *
      * @param mixed $entry
      * @return array{vpa: string, payee_name: string, mc: string}|null
