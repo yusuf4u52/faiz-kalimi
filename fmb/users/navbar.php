@@ -109,9 +109,9 @@ if ($curr_page !== 'events.php') {
             </button>
             <div class="collapse navbar-collapse" id="headernavbar">
                 <ul class="navbar-nav me-auto mx-xl-auto">
-                    <?php if (isset($_SESSION['role'])) { ?>
+                    <?php /*if (isset($_SESSION['role'])) { ?>
                         <li class="nav-item"><a class="nav-link" href="/fmb/users/musaid.php">Musaid</a></li>
-                    <?php } ?>
+                    <?php }*/ ?>
                     <?php if (user_email_in(FOLLOW_UP_ACCESS_EMAILS)) { ?>
                         <li class="nav-item dropdown">
                             <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown" aria-expanded="false">Follow Up</a>
