@@ -64,14 +64,14 @@ $list = db_query(
              SELECT userid, Amount, Date, ROW_NUMBER() OVER (PARTITION BY userid ORDER BY Date DESC, id DESC) AS rn FROM receipts
          ) AS ranked WHERE rn = 1
      ) AS r ON t.id = r.userid
-     WHERE t.fmb_musaid = ? AND t.hardstop != 1 AND (t.Previous_Due + t.yearly_hub - t.Paid) > 0
+     WHERE t.fmb_musaid = ? AND t.hardstop != 1 AND (t.Previous_Due + t.yearly_hub - t.Paid) > 5
      ORDER BY Total_Pending DESC",
     "s",
     [(string) $me['id']]
 );
 
 // First column is the "#" counter that main.js fills in for #transporterlist.
-$headings = ['Sabeel No', 'Thali No', 'Contact', 'Whatsapp', 'ITS No', 'Name', 'Previous Hub', 'Current Hub',
+$headings = ['Sabeel No', 'Thali No', 'Contact', 'Whatsapp', 'ITS No', 'Name', 'Current Hub',
     'Pending', 'Paid', 'Last Payment', 'Payment Date', 'Paid %', 'Wing/Flat', 'Society'];
 ?>
 
@@ -96,7 +96,6 @@ $headings = ['Sabeel No', 'Thali No', 'Contact', 'Whatsapp', 'ITS No', 'Name', '
                                         <td><a href="https://wa.me/91<?php echo e($v['WhatsApp']); ?>?text=<?php echo e(rawurlencode($waText)); ?>" target="_blank"><?php echo e($v['WhatsApp']); ?></a></td>
                                         <td><?php echo e($v['ITS_No']); ?></td>
                                         <td><?php echo e($v['NAME']); ?></td>
-                                        <td><?php echo e((string) $v['previous_hub']); ?></td>
                                         <td><?php echo e((string) $v['yearly_hub']); ?></td>
                                         <td><strong><?php echo e((string) $v['Total_Pending']); ?></strong></td>
                                         <td><?php echo e((string) $v['Paid']); ?></td>
