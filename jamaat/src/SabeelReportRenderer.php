@@ -57,6 +57,7 @@ final class SabeelReportRenderer
      */
     public function render(array $report, string $fiscalYearLabel, string $generatedOn): string
     {
+        $report = self::clampNegativeAmounts($report);
         $hof = $report['hof'];
 
         $sabeelNoRaw = $report['sabeelNo'];
@@ -289,7 +290,7 @@ HTML;
      * Renders the Pay cell for a line: a UPI deep link that opens the payer's
      * UPI app with the amount pre-filled, plus a QR button showing the same
      * link as a scannable QR code (see payScripts). Empty when the line has no
-     * resolved payee configured or nothing is payable (paid up or an advance).
+     * resolved payee configured or nothing is payable (paid up, i.e. zero).
      *
      * @param array{vpa: string, payee_name: string, mc: string}|null $payee
      */
@@ -545,20 +546,62 @@ HTML;
     }
 
     /**
-     * Negative outstanding means the member has paid ahead (an advance/credit);
-     * positive means it's owed. Showing the bare signed number would be easy to
-     * misread as the opposite, so the sign is spelled out instead.
+     * Negative amounts (an advance/credit on the office's report) are shown as
+     * zero rather than as a separate "Advance" label, so members only ever see
+     * what is actually owed. Positive means due; zero means paid up.
      */
     private function formatOutstanding(float $amount): string
     {
-        if ($amount < 0) {
-            return $this->money(abs($amount)) . ' (Advance)';
-        }
         if ($amount > 0) {
             return $this->money($amount) . ' (Due)';
         }
 
         return $this->money(0) . ' (Paid Up)';
+    }
+
+    /**
+     * Clamps any negative due figures to zero (and recomputes totals from the
+     * clamped lines) so statements built before negative dues were floored —
+     * e.g. already-cached reports — still render consistently and add up.
+     *
+     * @param array<string, mixed> $report
+     * @return array<string, mixed>
+     */
+    private static function clampNegativeAmounts(array $report): array
+    {
+        $report['sabeelLines'] = array_map(static function (array $l): array {
+            $l['outstanding'] = max(0.0, $l['outstanding']);
+            $l['outstandingTillYearEnd'] = max(0.0, $l['outstandingTillYearEnd']);
+
+            return $l;
+        }, $report['sabeelLines']);
+        $report['sabeelTotal'] = array_sum(array_column($report['sabeelLines'], 'outstanding'));
+        $report['sabeelTotalTillYearEnd'] = array_sum(array_column($report['sabeelLines'], 'outstandingTillYearEnd'));
+
+        $report['faizPreviousDue'] = max(0.0, $report['faizPreviousDue']);
+        $report['faizCurrentDue'] = max(0.0, $report['faizCurrentDue']);
+        $report['faizDue'] = $report['faizPreviousDue'] + $report['faizCurrentDue'];
+
+        $report['hoobLines'] = array_map(static function (array $l): array {
+            $l['due'] = max(0.0, $l['due']);
+
+            return $l;
+        }, $report['hoobLines']);
+        $report['hoobTotal'] = array_sum(array_column($report['hoobLines'], 'due'));
+
+        $report['madresaLines'] = array_map(static function (array $l): array {
+            $l['due'] = max(0.0, $l['due']);
+
+            return $l;
+        }, $report['madresaLines']);
+        $report['madresaTotal'] = array_sum(array_column($report['madresaLines'], 'due'));
+
+        $report['grandTotal'] = $report['sabeelTotalTillYearEnd']
+            + $report['faizDue']
+            + $report['hoobTotal']
+            + $report['madresaTotal'];
+
+        return $report;
     }
 
     private function money(float $amount): string

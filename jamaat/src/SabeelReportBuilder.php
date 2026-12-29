@@ -79,17 +79,21 @@ final class SabeelReportBuilder
                 ];
             }
 
+            // A negative outstanding is a credit/advance on the office's
+            // report, not an amount owed; show it as zero so the statement
+            // stays clear and rows add up to their totals.
+            $outstanding = max(0.0, $row['outstanding']);
             $outstandingTillYearEnd = strcasecmp(trim($row['sabeelType']), self::MONTHLY_SABEEL_TYPE) === 0
-                ? $row['outstanding'] + $monthsRemaining * $row['sabeelAmount']
-                : $row['outstanding'];
+                ? max(0.0, $outstanding + $monthsRemaining * $row['sabeelAmount'])
+                : $outstanding;
 
             $bySabeelNo[$sabeelNo]['sabeelLines'][] = [
                 'sabeelType' => $row['sabeelType'],
                 'grade' => $row['grade'],
-                'outstanding' => $row['outstanding'],
+                'outstanding' => $outstanding,
                 'outstandingTillYearEnd' => $outstandingTillYearEnd,
             ];
-            $bySabeelNo[$sabeelNo]['sabeelTotal'] += $row['outstanding'];
+            $bySabeelNo[$sabeelNo]['sabeelTotal'] += $outstanding;
             $bySabeelNo[$sabeelNo]['sabeelTotalTillYearEnd'] += $outstandingTillYearEnd;
         }
 
@@ -148,17 +152,17 @@ final class SabeelReportBuilder
 
             $hoobRows = $hoobByIts[$report['itsNo']] ?? [];
             $report['hoobLines'] = array_map(
-                static fn (array $r) => ['hoobName' => $r['hoobName'], 'takhmeenYear' => $r['takhmeenYear'], 'due' => $r['due']],
+                static fn (array $r) => ['hoobName' => $r['hoobName'], 'takhmeenYear' => $r['takhmeenYear'], 'due' => max(0.0, $r['due'])],
                 $hoobRows
             );
-            $report['hoobTotal'] = array_sum(array_column($hoobRows, 'due'));
+            $report['hoobTotal'] = array_sum(array_column($report['hoobLines'], 'due'));
 
             $madresaRows = $madresaByHofIts[$report['itsNo']] ?? [];
             $report['madresaLines'] = array_map(
-                static fn (array $r) => ['studentName' => $r['studentName'], 'standard' => $r['standard'], 'due' => $r['totalDue']],
+                static fn (array $r) => ['studentName' => $r['studentName'], 'standard' => $r['standard'], 'due' => max(0.0, $r['totalDue'])],
                 $madresaRows
             );
-            $report['madresaTotal'] = array_sum(array_column($madresaRows, 'totalDue'));
+            $report['madresaTotal'] = array_sum(array_column($report['madresaLines'], 'due'));
 
             // The Sabeel figure is projected through fiscal year-end (House
             // Sabeel keeps accruing monthly), so the grand total reflects what
