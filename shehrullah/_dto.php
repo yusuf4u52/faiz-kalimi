@@ -57,6 +57,22 @@ function save_quran_recite_data($its_id, $quran_count, $tilawat_data)
     return $result->success ? null : $result->message;
 }
 
+/**
+ * Make sure the per-year form opening column exists (see
+ * shehrullah/sql/add_form_starts_at.sql). Safe to call on every save.
+ */
+function ensure_form_starts_at_column()
+{
+    $check = run_statement("SHOW COLUMNS FROM kl_shehrullah_config LIKE 'form_starts_at'");
+    if ($check->success && $check->count > 0) {
+        return true;
+    }
+
+    $alter = run_statement("ALTER TABLE kl_shehrullah_config ADD COLUMN form_starts_at VARCHAR(19) NOT NULL DEFAULT ''");
+
+    return $alter->success;
+}
+
 function add_markaz_hub_data(
     $year,
     $start_eng_date,
@@ -76,8 +92,12 @@ function add_markaz_hub_data(
     $pirsu,
     $form_starts_at = ''
 ) {
-    // $form_starts_at is an IST wall-clock 'Y-m-d H:i:s' string, or '' to
-    // clear the per-year opening time and fall back to jamaat config.
+    if (!ensure_form_starts_at_column()) {
+        return 'Could not prepare the form_starts_at column in kl_shehrullah_config.';
+    }
+
+    // $form_starts_at is an IST wall-clock 'Y-m-d H:i:s' string, or '' when
+    // no opening time is scheduled (gate stays closed).
     $query = 'INSERT INTO kl_shehrullah_config (year, start_eng_date, full_niyaz, half_niyaz, family_niyaz, per_kid_niyaz,zero_hub_age, half_hub_age,sehori, iftar, zabihat, fateha, khajoor, chair, parking, pirsu, form_starts_at)
     values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE start_eng_date=?,full_niyaz=?, half_niyaz=?, family_niyaz=?, per_kid_niyaz=?,zero_hub_age=?, half_hub_age=?,sehori=?, iftar=?, zabihat=?, fateha=?, khajoor=?, chair=?, parking=?, pirsu=?, form_starts_at=?;';
     $result = run_statement($query, $year, $start_eng_date, $full_niyaz, $half_niyaz, $family_niyaz, $per_kid_niyaz, $zero_hub_age, $half_hub_age, $sehori, $iftar, $zabihat, $fateha, $khajoor, $chair, $parking, $pirsu, $form_starts_at, $start_eng_date, $full_niyaz, $half_niyaz, $family_niyaz, $per_kid_niyaz, $zero_hub_age, $half_hub_age, $sehori, $iftar, $zabihat, $fateha, $khajoor, $chair, $parking, $pirsu, $form_starts_at);
