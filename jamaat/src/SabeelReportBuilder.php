@@ -59,8 +59,6 @@ final class SabeelReportBuilder
         array $madresaStudentRoster = [],
         string $fiscalYearLabel = ''
     ): array {
-        $monthsRemaining = $this->monthsRemainingInFiscalYear($fiscalYearLabel);
-
         $bySabeelNo = [];
         foreach ($dueRows as $row) {
             if ($row['sabeelNo'] === '') {
@@ -81,10 +79,14 @@ final class SabeelReportBuilder
 
             // A negative outstanding is a credit/advance on the office's
             // report, not an amount owed; show it as zero so the statement
-            // stays clear and rows add up to their totals.
+            // stays clear and rows add up to their totals. The projection to
+            // year-end must still use the raw (possibly negative) figure so
+            // an advance offsets the months still to come, and must not count
+            // months the member is already paid through (paidTill).
             $outstanding = max(0.0, $row['outstanding']);
+            $monthsRemaining = $this->monthsRemainingInFiscalYear($fiscalYearLabel, null, $row['paidTill']);
             $outstandingTillYearEnd = strcasecmp(trim($row['sabeelType']), self::MONTHLY_SABEEL_TYPE) === 0
-                ? max(0.0, $outstanding + $monthsRemaining * $row['sabeelAmount'])
+                ? max(0.0, $row['outstanding'] + $monthsRemaining * $row['sabeelAmount'])
                 : $outstanding;
 
             $bySabeelNo[$sabeelNo]['sabeelLines'][] = [
@@ -222,10 +224,19 @@ final class SabeelReportBuilder
      * year ending 31 Mar means Oct, Nov, Dec, Jan, Feb, Mar: 6 months still to
      * accrue on a monthly due like House Sabeel.
      *
+     * A House Sabeel already paid ahead (`paidTill` later than the current
+     * month) has those months covered, so accrual starts after paidTill rather
+     * than after today — otherwise months already paid for would be counted
+     * again (e.g. Sabeel 196, paid till Mar-2027, would show a fresh due).
+     *
      * @param string $fiscalYearLabel e.g. '01 Apr 2026 To 31 Mar 2027', see JamaatOnlineClient::getFiscalYears().
+     * @param string $paidTill e.g. 'Mar-2027', from the due report's Paid Till column.
      */
-    private function monthsRemainingInFiscalYear(string $fiscalYearLabel, ?\DateTimeImmutable $today = null): int
-    {
+    private function monthsRemainingInFiscalYear(
+        string $fiscalYearLabel,
+        ?\DateTimeImmutable $today = null,
+        string $paidTill = ''
+    ): int {
         if (!preg_match('/to\s+(.+)$/i', trim($fiscalYearLabel), $m)) {
             return 0;
         }
@@ -242,6 +253,22 @@ final class SabeelReportBuilder
         if ($startMonth > 12) {
             $startMonth = 1;
             $startYear++;
+        }
+
+        if ($paidTill !== '') {
+            $paid = \DateTimeImmutable::createFromFormat('!M-Y', trim($paidTill));
+            if ($paid !== false) {
+                $paidStart = new \DateTimeImmutable($paid->format('Y-m-01'));
+                $currentStart = new \DateTimeImmutable($today->format('Y-m-01'));
+                if ($paidStart > $currentStart) {
+                    $startMonth = (int) $paid->format('n') + 1;
+                    $startYear = (int) $paid->format('Y');
+                    if ($startMonth > 12) {
+                        $startMonth = 1;
+                        $startYear++;
+                    }
+                }
+            }
         }
 
         $endMonth = (int) $fiscalYearEnd->format('n');
