@@ -1,45 +1,83 @@
 (() => {
   "use strict";
-  const banner = document.getElementById("install");
-  const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
-  const key = "fmb_install_dismissed_at";
-  let promptEvent;
-  let dismissed = false;
-  try {
-    dismissed = Date.now() - Number(localStorage.getItem(key)) < 14 * 86400000;
-  } catch {}
+  const mode = window.matchMedia("(display-mode: standalone)");
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  let banner, action, instructions;
+  let promptEvent = null;
+  let hidden = false;
 
-  function dismiss() {
-    dismissed = true;
-    banner.hidden = true;
-    promptEvent = null;
-    try { localStorage.setItem(key, String(Date.now())); } catch {}
+  // Older releases saved a dismissal even after a successful installation.
+  try { localStorage.removeItem("fmb_install_dismissed_at"); } catch {}
+
+  function render() {
+    if (!banner) return;
+    banner.hidden = hidden || mode.matches || navigator.standalone === true;
+    action.textContent = promptEvent ? "Install App" : "Install help";
+    if (promptEvent) instructions.hidden = true;
+    action.hidden = !instructions.hidden;
   }
 
+  function hide() {
+    hidden = true;
+    promptEvent = null;
+    render();
+  }
+
+  // Capture eligibility before the portal markup finishes loading.
   window.addEventListener("beforeinstallprompt", event => {
     event.preventDefault();
-    if (!banner || standalone || dismissed) return;
     promptEvent = event;
-    banner.hidden = false;
+    hidden = false;
+    render();
   });
+  window.addEventListener("appinstalled", hide);
 
-  if (banner && !standalone) {
-    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    if (ios && !dismissed && /Version\/.*Safari/.test(navigator.userAgent)) banner.hidden = false;
-    window.addEventListener("appinstalled", dismiss);
-    banner.querySelector("#dismiss").onclick = dismiss;
-    banner.querySelector("#install-action").onclick = async event => {
+  async function install() {
+    if (!promptEvent) {
+      instructions.hidden = false;
+      render();
+      return;
+    }
+    const pending = promptEvent;
+    // Each prompt is single-use. A fresh event can reopen either outcome.
+    hide();
+    try {
+      await pending.prompt();
+      await pending.userChoice;
+    } catch (error) {
+      console.warn("Install prompt unavailable", error);
       if (!promptEvent) {
-        banner.querySelector("p").hidden = false;
-        event.currentTarget.hidden = true;
-        return;
+        hidden = false;
+        instructions.hidden = false;
+        render();
       }
-      const pending = promptEvent;
-      dismiss();
-      try { await pending.prompt(); } catch (error) { console.warn(error); }
-    };
+    }
   }
+
+  function setupBanner() {
+    banner = document.querySelector("body.portal #install");
+    if (!banner) return;
+    action = banner.querySelector("#install-action");
+    instructions = banner.querySelector("p");
+    if (!ios) {
+      instructions.textContent = "Open your browser menu and choose Install app or Add to Home screen if available. If already installed, open Kalimi Jamaat from your apps.";
+    }
+    action.addEventListener("click", install);
+    banner.querySelector("#dismiss").addEventListener("click", hide);
+    window.addEventListener("pageshow", render);
+    document.addEventListener("visibilitychange", render);
+    if (mode.addEventListener) mode.addEventListener("change", render);
+    else if (mode.addListener) mode.addListener(render);
+    render();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", setupBanner, { once: true });
+  } else {
+    setupBanner();
+  }
+
 
   async function register() {
     const workers = navigator.serviceWorker;

@@ -204,11 +204,11 @@ CSS;
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="robots" content="noindex, nofollow">
         <link rel="manifest" href="/manifest.json">
-        <link rel="icon" href="/assets/img/favicon.png">
-        <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png">
+        <link rel="icon" href="/assets/img/favicon.png?v=2">
+        <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png?v=2">
         <meta name="apple-mobile-web-app-title" content="Kalimi Jamaat">
         <meta name="theme-color" content="#c36d29">
-        <script defer src="/assets/js/portal-pwa.js?v=1"></script>
+        <script defer src="/assets/js/portal-pwa.js?v=2"></script>
         <title><?= e($title) ?></title>
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css">
