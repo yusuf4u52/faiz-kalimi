@@ -560,6 +560,17 @@ HTML;
     }
 
     /**
+     * Total still owed using the same clamping as the rendered statement.
+     * Zero means the Sabeel is paid up across Sabeel, Faiz, Hoob and Madresa.
+     *
+     * @param array<string, mixed> $report
+     */
+    public static function totalDue(array $report): float
+    {
+        return (float) self::clampNegativeAmounts($report)['grandTotal'];
+    }
+
+    /**
      * Clamps any negative due figures to zero (and recomputes totals from the
      * clamped lines) so statements built before negative dues were floored —
      * e.g. already-cached reports — still render consistently and add up.

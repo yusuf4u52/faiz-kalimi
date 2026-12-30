@@ -66,4 +66,10 @@ return [
             'yusuf4u52@gmail.com',
         ],
     ],
+    // Shared with shehrullah/_access.php to sign the one-time form pass issued
+    // by jamaat/index.php only when all dues are clear. Set to a long random
+    // secret (e.g. bin2hex(random_bytes(32))).
+    'shehrullah' => [
+        'token_secret' => 'CHANGE_ME',
+    ],
 ];

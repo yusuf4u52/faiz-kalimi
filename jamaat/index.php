@@ -160,6 +160,26 @@ h1, h2, h3, h4 { font-family: "Alice", Georgia, "Times New Roman", serif; }
     opacity: .75;
 }
 
+.btn-jamaat-outline {
+    border-color: var(--jamaat-primary);
+    color: var(--jamaat-primary);
+    font-weight: 600;
+}
+
+.btn-jamaat-outline:hover,
+.btn-jamaat-outline:focus {
+    background: var(--jamaat-primary);
+    border-color: var(--jamaat-primary);
+    color: #fff;
+}
+
+.btn-jamaat-outline:disabled {
+    background: transparent;
+    border-color: var(--jamaat-line);
+    color: var(--jamaat-primary);
+    opacity: .6;
+}
+
 .jamaat-topbar {
     background: linear-gradient(135deg, var(--jamaat-primary-2), var(--jamaat-primary) 55%, var(--jamaat-primary-dark));
     border-bottom: 4px solid var(--jamaat-accent);
@@ -286,6 +306,24 @@ function build_sabeel_report(array $config, string $sabeelNo): array
     }
 
     return ['report' => $report, 'fiscalYearLabel' => $fiscalYearLabel];
+}
+
+/**
+ * Build a short-lived, session-bound pass for the Shehrullah form. Only called
+ * when the statement shows all dues paid up; shehrullah/_access.php verifies
+ * the HMAC with the shared secret and exchanges it for a session grant.
+ */
+function jamaat_shehrullah_form_url(array $config, string $sabeelNo): ?string
+{
+    $secret = $config['shehrullah']['token_secret'] ?? '';
+    if (!is_string($secret) || $secret === '' || $secret === 'CHANGE_ME' || !ctype_digit($sabeelNo)) {
+        return null;
+    }
+
+    $expires = time() + 30 * 60;
+    $signature = hash_hmac('sha256', $sabeelNo . '.' . $expires . '.' . session_id(), $secret);
+
+    return '/shehrullah/index.php?t=' . rawurlencode($sabeelNo . '.' . $expires . '.' . $signature);
 }
 
 $configPath = __DIR__ . '/config/config.php';
@@ -448,6 +486,18 @@ if ($selectedSabeel !== null) {
         $reportHtml = $renderer->render($viewedReport, $fiscalYearLabel, date('d-M-Y', $generatedAt ?? time()));
     }
 }
+
+// The Sherullah registration form is only offered once every category on the
+// statement (Sabeel till year-end, Faiz, Hoob, Madresa) is paid up, via a
+// signed one-time pass — there is no directly usable Shehrullah URL on the page.
+$shehrullahFormUrl = null;
+if ($viewedReport !== null && SabeelReportRenderer::totalDue($viewedReport) <= 0.0 && $selectedSabeel !== null) {
+    $shehrullahFormUrl = jamaat_shehrullah_form_url($config, $selectedSabeel);
+    if ($shehrullahFormUrl === null) {
+        error_log('[jamaat/index.php] Shehrullah token secret is not configured.');
+    }
+}
+
 jamaat_render_head(
     $selectedSabeel !== null ? 'Sabeel ' . $selectedSabeel . ' Statement' : 'Jamaat Sabeel Statement',
     'jamaat-app'
@@ -474,6 +524,12 @@ jamaat_render_head(
 </header>
 
 <main class="jamaat-main container py-4 py-md-5">
+    <?php if (($_GET['shehrullah'] ?? '') === 'blocked'): ?>
+        <div class="alert alert-info" role="alert">
+            <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+            Please open your Sabeel statement here and use the <strong>Fill Sherullah Form</strong> button once all dues are clear. Direct links to the Shehrullah form are not available.
+        </div>
+    <?php endif; ?>
     <?php if ($lookupError !== null): ?>
         <div class="alert alert-danger" role="alert">
             <i class="bi bi-exclamation-octagon me-1" aria-hidden="true"></i><?= e($lookupError) ?>
@@ -541,6 +597,17 @@ jamaat_render_head(
                             <span id="refreshLabel">Refresh</span>
                         </button>
                     </form>
+                    <?php if ($shehrullahFormUrl !== null): ?>
+                        <a class="btn btn-jamaat-outline" href="<?= e($shehrullahFormUrl) ?>">
+                            <i class="bi bi-form-check me-1" aria-hidden="true"></i>Fill Sherullah Form
+                        </a>
+                    <?php else: ?>
+                        <span class="d-inline" title="Available once all dues are clear">
+                            <button type="button" class="btn btn-jamaat-outline" disabled aria-disabled="true">
+                                <i class="bi bi-form-check me-1" aria-hidden="true"></i>Fill Sherullah Form
+                            </button>
+                        </span>
+                    <?php endif; ?>
                     <?php if ($reportHtml !== null): ?>
                         <button type="button" class="btn btn-outline-secondary" id="printButton">
                             <i class="bi bi-printer me-1" aria-hidden="true"></i>Print
@@ -548,6 +615,9 @@ jamaat_render_head(
                     <?php endif; ?>
                 </div>
                 <p class="small text-body-secondary mt-2 mb-0" id="refreshNote">Refreshing fetches the latest statement and can take a few minutes.</p>
+                <?php if ($shehrullahFormUrl === null): ?>
+                    <p class="small text-body-secondary mt-1 mb-0"><i class="bi bi-lock me-1" aria-hidden="true"></i>The Sherullah form becomes available once all dues are clear.</p>
+                <?php endif; ?>
             </div>
         </div>
 

@@ -35,6 +35,15 @@ error_reporting(E_ALL);
  * Start it.
  */
 init_session();
+
+// No direct entry into the Shehrullah form: require the pass issued by
+// jamaat/index.php when all dues are clear (see _access.php). The admin app
+// shares _framework.php but has its own login gate, so leave it alone.
+if (!defined('CURRENT_DIR') || CURRENT_DIR !== 'admin') {
+    require_once __DIR__ . '/_access.php';
+    shehrullah_enforce_access();
+}
+
 get_set_and_go();
 
 /**
