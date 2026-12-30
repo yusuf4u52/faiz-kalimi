@@ -31,19 +31,6 @@
                 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/vfs_fonts.js" defer></script>
                 <script src="https://cdn.datatables.net/buttons/3.2.4/js/buttons.html5.min.js" defer></script>
                 <script src="https://cdn.datatables.net/buttons/3.2.4/js/buttons.print.min.js" defer></script>
-                <script type="text/javascript" id="pwa-register-sw-js-extra">
-                    /* <![CDATA[ */
-                    var pwa_sw = {
-                        "url": "\/fmb\/sw.js",
-                        "disable_addtohome": "0",
-                        "enableOnDesktop": "",
-                        "offline_message": "1",
-                        "offline_message_txt": "You are currently offline.",
-                        "online_message_txt": "You're back online . <a href=\"javascript:location.reload()\">refresh<\/a>",
-                        "manifest_name": "manifest.json"
-                    };
-                    /* ]]> */
-                </script>
                 <script type="text/javascript" src="/fmb/assets/js/register-sw.js?v=<?php echo (int) filemtime(__DIR__ . '/../assets/js/register-sw.js'); ?>" defer></script>
                 <script type="text/javascript" id="pwa_ptrfp_lib_script-js-extra">
                     var pwa_ptr_obj = {

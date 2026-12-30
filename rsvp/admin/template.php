@@ -30,6 +30,7 @@ if (is_record_found($result)) {
     <link rel="stylesheet" href="<?= getAppData('BASE_URI') ?>/assets/css/main.css" />
 </head>
 <body>
+    <?php require_once dirname(__DIR__, 2) . '/includes/app-switcher.php'; ?>
     <header class="header">
         <div class="container-fluid">
             <div class="row align-items-center">
