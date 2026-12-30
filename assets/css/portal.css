@@ -77,7 +77,7 @@
 .portal [hidden] { display: none; }
 .portal aside strong { flex: 1; }
 .portal aside p { margin: 0; }
-.portal button { background: #c36d29; color: #19120e; border: none; border-radius: .5rem; padding: .65rem; cursor: pointer; }
+.portal button { background: #c36d29; color: #FFFFFF; border: none; border-radius: .5rem; padding: .65rem; cursor: pointer; }
 .portal #install-action:is(:hover, :active) { background: #984a15; color: white; }
 .portal #dismiss { background: white; color: #354949; font-size: 1.25rem; }
 @media (min-width: 700px) {
