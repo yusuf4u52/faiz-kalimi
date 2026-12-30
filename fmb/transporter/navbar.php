@@ -50,6 +50,7 @@ if ($transporterResult->num_rows > 0) {
             </button>
             <div class="collapse navbar-collapse" id="headernavbar">
                 <ul class="navbar-nav me-auto mx-xl-auto">
+                    <li class="nav-item"><a class="nav-link" href="/"><i class="bi bi-grid" aria-hidden="true"></i> All Apps</a></li>
                     <?php
                     try {
                         $userPanelResult = db_query(

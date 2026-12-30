@@ -109,6 +109,7 @@ if ($curr_page !== 'events.php') {
             </button>
             <div class="collapse navbar-collapse" id="headernavbar">
                 <ul class="navbar-nav me-auto mx-xl-auto">
+                    <li class="nav-item"><a class="nav-link" href="/"><i class="bi bi-grid" aria-hidden="true"></i> All Apps</a></li>
                     <?php /*if (isset($_SESSION['role'])) { ?>
                         <li class="nav-item"><a class="nav-link" href="/fmb/users/musaid.php">Musaid</a></li>
                     <?php }*/ ?>

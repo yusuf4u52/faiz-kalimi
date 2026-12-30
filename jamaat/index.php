@@ -203,7 +203,12 @@ CSS;
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="robots" content="noindex, nofollow">
-        <meta name="theme-color" content="#3d7373">
+        <link rel="manifest" href="/manifest.json">
+        <link rel="icon" href="/assets/img/favicon.png">
+        <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png">
+        <meta name="apple-mobile-web-app-title" content="Kalimi Jamaat">
+        <meta name="theme-color" content="#c36d29">
+        <script defer src="/assets/js/portal-pwa.js?v=1"></script>
         <title><?= e($title) ?></title>
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css">
@@ -213,6 +218,7 @@ CSS;
         <style><?= $css ?></style>
     </head>
     <body class="<?= e($bodyClass) ?>">
+    <div class="container pt-3"><a class="btn btn-light btn-sm" href="/"><i class="bi bi-grid" aria-hidden="true"></i> All Apps</a></div>
     <?php
 }
 
