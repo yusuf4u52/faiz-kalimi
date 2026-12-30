@@ -23,7 +23,7 @@ body:has(.offcanvas.show, dialog[open]) #kj-apps { display: none; }
 }
 #kj-apps button {
   background: #c36d29;
-  color: #19120e;
+  color: #FFFFFF;
   border-radius: 30px;
   box-shadow: 0 2px 8px #15333135;
   cursor: pointer;
