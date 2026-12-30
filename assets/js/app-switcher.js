@@ -43,7 +43,8 @@
     }
   });
 
-  // Check only the pill's footprint, including controls underneath the fixed nav.
+  // Only persistent overlays can move the pill. Calendar links scroll beneath it.
+  const overlays = ".navbar-fixed-bottom, .fixed-bottom, #musaid-bar, .snackbar, .toast, .toast-container";
   let lift = 0;
   let queued = false;
   function place() {
@@ -52,19 +53,12 @@
     const rect = button.getBoundingClientRect();
     const base = rect.bottom + lift;
     let bottom = base;
-    for (let pass = 0; pass < 6; pass++) {
-      let top = bottom;
-      for (const x of [rect.left + 4, rect.left + rect.width / 2, rect.right - 4]) {
-        for (const y of [bottom - 3, bottom - 22, bottom - 41]) {
-          for (const el of document.elementsFromPoint(x, y)) {
-            if (nav.contains(el)) continue;
-            const control = el.closest("button, a, input, select, textarea, [role=button], .navbar-fixed-bottom, .fixed-bottom, #musaid-bar, .snackbar, .toast");
-            if (control) top = Math.min(top, control.getBoundingClientRect().top - 8);
-          }
-        }
-      }
-      if (top === bottom || top < 64) break;
-      bottom = top;
+    for (const el of document.querySelectorAll(overlays)) {
+      if (getComputedStyle(el).position !== "fixed") continue;
+      const box = el.getBoundingClientRect();
+      if (!box.height || box.right <= rect.left || box.left >= rect.right ||
+          box.bottom <= base - rect.height || box.top >= base || box.top < 72) continue;
+      bottom = Math.min(bottom, box.top - 8);
     }
     lift = Math.round(base - bottom);
     nav.classList.toggle("kj-down", bottom < 260 && lift > bottom - 44);
@@ -74,10 +68,11 @@
     if (!queued) requestAnimationFrame(place);
     queued = true;
   }
-  window.addEventListener("scroll", schedule, { passive: true });
   window.addEventListener("resize", schedule);
   window.addEventListener("pageshow", schedule);
-  document.addEventListener("transitionend", schedule);
+  document.addEventListener("transitionend", event => {
+    if (event.target.matches(overlays)) schedule();
+  });
   document.addEventListener("show.bs.modal", () => toggle(false));
   const bar = document.querySelector("#musaid-bar");
   if (bar && window.ResizeObserver) new ResizeObserver(schedule).observe(bar);

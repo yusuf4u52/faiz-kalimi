@@ -10,4 +10,4 @@
         <a href="/rsvp/"><i class="bi bi-calendar-check" aria-hidden="true"></i>RSVP</a>
     </div>
 </nav>
-<script defer src="/assets/js/app-switcher.js?v=1"></script>
+<script defer src="/assets/js/app-switcher.js?v=2"></script>
