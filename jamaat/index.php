@@ -38,6 +38,7 @@ use JamaatReport\JamaatOnlineClient;
 use JamaatReport\SabeelReportBuilder;
 use JamaatReport\SabeelReportCache;
 use JamaatReport\SabeelReportRenderer;
+use JamaatReport\ShehrullahAccess;
 
 // refresh_cache.php keeps the shared snapshot warm (see its docblock for the
 // crontab). If it hasn't run in a while, fall back to a full live scrape
@@ -314,24 +315,6 @@ function build_sabeel_report(array $config, string $sabeelNo): array
     return ['report' => $report, 'fiscalYearLabel' => $fiscalYearLabel];
 }
 
-/**
- * Build a short-lived, session-bound pass for the Shehrullah form. Only called
- * when the statement shows all dues paid up; shehrullah/_access.php verifies
- * the HMAC with the shared secret and exchanges it for a session grant.
- */
-function jamaat_shehrullah_form_url(array $config, string $sabeelNo): ?string
-{
-    $secret = $config['shehrullah']['token_secret'] ?? '';
-    if (!is_string($secret) || $secret === '' || $secret === 'CHANGE_ME' || !ctype_digit($sabeelNo)) {
-        return null;
-    }
-
-    $expires = time() + 30 * 60;
-    $signature = hash_hmac('sha256', $sabeelNo . '.' . $expires . '.' . session_id(), $secret);
-
-    return '/shehrullah/index.php?t=' . rawurlencode($sabeelNo . '.' . $expires . '.' . $signature);
-}
-
 $configPath = __DIR__ . '/config/config.php';
 if (!is_file($configPath)) {
     http_response_code(500);
@@ -493,14 +476,18 @@ if ($selectedSabeel !== null) {
     }
 }
 
-// The Sherullah registration form is only offered once every category on the
-// statement (Sabeel till year-end, Faiz, Hoob, Madresa) is paid up, via a
-// signed one-time pass — there is no directly usable Shehrullah URL on the page.
+// jamaat only checks that all dues are clear and issues a short-lived,
+// session-bound signed pass. Shehrullah itself enforces the scheduled opening
+// time and responds with an error if the form is accessed too early.
 $shehrullahFormUrl = null;
-if ($viewedReport !== null && SabeelReportRenderer::totalDue($viewedReport) <= 0.0 && $selectedSabeel !== null) {
-    $shehrullahFormUrl = jamaat_shehrullah_form_url($config, $selectedSabeel);
-    if ($shehrullahFormUrl === null) {
+$shehrullahHoldReason = 'The Sherullah form becomes available once all dues are clear.';
+if ($viewedReport !== null && $selectedSabeel !== null && SabeelReportRenderer::totalDue($viewedReport) <= 0.0) {
+    $pass = ShehrullahAccess::makePass($config, $selectedSabeel, session_id());
+    if ($pass !== null) {
+        $shehrullahFormUrl = '/shehrullah/index.php?t=' . rawurlencode($pass);
+    } else {
         error_log('[jamaat/index.php] Shehrullah token secret is not configured.');
+        $shehrullahHoldReason = 'The Sherullah form is temporarily unavailable.';
     }
 }
 
@@ -608,7 +595,7 @@ jamaat_render_head(
                             <i class="bi bi-form-check me-1" aria-hidden="true"></i>Fill Sherullah Form
                         </a>
                     <?php else: ?>
-                        <span class="d-inline" title="Available once all dues are clear">
+                        <span class="d-inline" title="<?= e($shehrullahHoldReason) ?>">
                             <button type="button" class="btn btn-jamaat-outline" disabled aria-disabled="true">
                                 <i class="bi bi-form-check me-1" aria-hidden="true"></i>Fill Sherullah Form
                             </button>
@@ -622,7 +609,7 @@ jamaat_render_head(
                 </div>
                 <p class="small text-body-secondary mt-2 mb-0" id="refreshNote">Refreshing fetches the latest statement and can take a few minutes.</p>
                 <?php if ($shehrullahFormUrl === null): ?>
-                    <p class="small text-body-secondary mt-1 mb-0"><i class="bi bi-lock me-1" aria-hidden="true"></i>The Sherullah form becomes available once all dues are clear.</p>
+                    <p class="small text-body-secondary mt-1 mb-0"><i class="bi bi-lock me-1" aria-hidden="true"></i><?= e($shehrullahHoldReason) ?></p>
                 <?php endif; ?>
             </div>
         </div>

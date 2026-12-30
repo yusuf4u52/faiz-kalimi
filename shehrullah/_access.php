@@ -6,42 +6,64 @@
  * jamaat/index.php issues a short-lived HMAC pass only when a Sabeel's
  * statement shows all dues paid up. This file verifies that pass against the
  * shared secret in jamaat/config/config.php, binds it to the current PHP
- * session (so a copied link cannot be used in another browser), and keeps a
- * session-scoped grant for the Sabeel it was issued for.
+ * session (so a copied link cannot be used in another browser), and enforces
+ * the prescribed form opening datetime (IST) set in Shehrullah admin.
  */
 
-function shehrullah_access_secret(): ?string
+require_once __DIR__ . '/../jamaat/src/ShehrullahAccess.php';
+
+use JamaatReport\ShehrullahAccess;
+
+function shehrullah_config(): array
 {
-    $configPath = __DIR__ . '/../jamaat/config/config.php';
-    if (!is_file($configPath)) {
-        return null;
+    static $config = null;
+    if ($config === null) {
+        $config = require __DIR__ . '/../jamaat/config/config.php';
     }
 
-    $config = require $configPath;
-    $secret = $config['shehrullah']['token_secret'] ?? '';
-
-    return is_string($secret) && $secret !== '' && $secret !== 'CHANGE_ME' ? $secret : null;
+    return $config;
 }
 
-/**
- * @return string|null The authorised Sabeel number, or null if the pass is
- *   invalid, expired, or was issued for another session.
- */
-function shehrullah_verify_form_pass(string $token, string $secret): ?string
+function shehrullah_form_not_open(): void
 {
-    $parts = explode('.', $token);
-    if (count($parts) !== 3) {
-        return null;
-    }
+    unset($_SESSION['shehrullah_access']);
+    http_response_code(403);
 
-    [$sabeel, $expires, $signature] = $parts;
-    if (!ctype_digit($sabeel) || !ctype_digit($expires) || (int) $expires < time()) {
-        return null;
-    }
+    $label = ShehrullahAccess::formStartsAtLabel();
+    $detail = $label !== null
+        ? 'The Sherullah form opens at <strong>' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</strong>.'
+        : 'The form opening time has not been configured yet.';
 
-    $expected = hash_hmac('sha256', $sabeel . '.' . $expires . '.' . session_id(), $secret);
-
-    return hash_equals($expected, $signature) ? $sabeel : null;
+    ?>
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Sherullah Form Not Open Yet</title>
+        <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css">
+    </head>
+    <body class="bg-light">
+        <main class="container py-5">
+            <div class="row justify-content-center">
+                <div class="col-12 col-md-8 col-lg-6">
+                    <div class="card shadow-sm">
+                        <div class="card-body p-4 p-md-5 text-center">
+                            <div class="display-6 mb-3" aria-hidden="true"><i class="bi bi-clock"></i></div>
+                            <h1 class="h4 mb-3">Sherullah Form Not Open Yet</h1>
+                            <p class="text-body-secondary"><?= $detail ?></p>
+                            <p class="small text-body-secondary mb-0">Please try again after the scheduled time.</p>
+                            <a class="btn btn-outline-secondary mt-4" href="/jamaat/index.php">Back to Sabeel Statement</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </body>
+    </html>
+    <?php
+    exit;
 }
 
 function shehrullah_deny_access(): void
@@ -58,16 +80,15 @@ function shehrullah_deny_access(): void
  */
 function shehrullah_enforce_access(): void
 {
-    $secret = shehrullah_access_secret();
-    $token = isset($_GET['t']) && is_string($_GET['t']) ? $_GET['t'] : '';
+    if (!ShehrullahAccess::isFormOpen()) {
+        shehrullah_form_not_open();
+    }
 
-    if ($token !== '' && $secret !== null) {
-        $sabeel = shehrullah_verify_form_pass($token, $secret);
+    $token = isset($_GET['t']) && is_string($_GET['t']) ? $_GET['t'] : '';
+    if ($token !== '') {
+        $sabeel = ShehrullahAccess::verifyPass(shehrullah_config(), $token, session_id());
         if ($sabeel !== null) {
-            $_SESSION['shehrullah_access'] = [
-                'sabeel' => $sabeel,
-                'expires' => time() + 3 * 60 * 60,
-            ];
+            $_SESSION['shehrullah_access'] = ShehrullahAccess::newSessionGrant($sabeel);
             header('Location: /shehrullah/input-attendees/' . base64_encode($sabeel));
             exit;
         }
@@ -90,6 +111,10 @@ function shehrullah_enforce_access(): void
  */
 function shehrullah_assert_sabeel_allowed(string $sabeel): void
 {
+    if (!ShehrullahAccess::isFormOpen()) {
+        shehrullah_form_not_open();
+    }
+
     $access = $_SESSION['shehrullah_access'] ?? null;
     if (!is_array($access)
         || (string) ($access['sabeel'] ?? '') !== $sabeel
