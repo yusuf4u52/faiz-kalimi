@@ -22,8 +22,8 @@ if (is_record_found($result)) {
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="manifest" href="/manifest.json">
-    <link rel="icon" href="/assets/img/favicon.png?v=2">
-    <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png?v=2">
+    <link rel="icon" href="/assets/img/favicon.png?v=3">
+    <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png?v=3">
     <meta name="apple-mobile-web-app-title" content="Kalimi Jamaat">
     <meta name="theme-color" content="#c36d29">
     <script defer src="/assets/js/portal-pwa.js?v=2"></script>
@@ -35,6 +35,7 @@ if (is_record_found($result)) {
     <link rel="stylesheet" href="<?= getAppData('BASE_URI') ?>/assets/css/main.css" />
 </head>
 <body>
+    <?php require_once dirname(__DIR__, 1) . '/includes/app-switcher.php'; ?>
     <header class="header">
         <div class="container-fluid">
             <div class="row align-items-center">
@@ -43,7 +44,6 @@ if (is_record_found($result)) {
                 </div>
                 <div class="col-8 text-end">
                     <h4><a href="<?= getAppData('BASE_URI') ?>">Miqaat RSVP <br/> (Kalimi Mohalla - Poona)</a></h4>
-                    <a class="btn btn-light btn-sm" href="/"><i class="bi bi-grid" aria-hidden="true"></i> All Apps</a>
                 </div>
             </div>
         </div>

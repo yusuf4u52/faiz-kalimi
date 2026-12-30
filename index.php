@@ -19,8 +19,8 @@
     <meta name="twitter:image" content="https://kalimijamaatpoona.org/assets/img/og-image.png">
     <meta name="twitter:image:alt" content="Anjuman-E-Kalimi - Poona logo and Digital Services Portal for FMB, Jamaat and RSVP">
     <link rel="manifest" href="/manifest.json">
-    <link rel="icon" href="/assets/img/favicon.png?v=2">
-    <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png?v=2">
+    <link rel="icon" href="/assets/img/favicon.png?v=3">
+    <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png?v=3">
     <meta name="apple-mobile-web-app-title" content="Kalimi Jamaat">
     <meta name="theme-color" content="#c36d29">
     <script src="/assets/js/portal-pwa.js?v=2"></script>
@@ -55,7 +55,7 @@
         </a>
     </main>
     <aside id="install" hidden>
-        <img src="/assets/img/icon-192.png?v=2" width="44" height="44" alt="">
+        <img src="/assets/img/icon-192.png?v=3" width="44" height="44" alt="">
         <strong>Kalimi Jamaat</strong>
         <button type="button" id="install-action">Install App</button>
         <button type="button" id="dismiss" aria-label="Dismiss">&times;</button>

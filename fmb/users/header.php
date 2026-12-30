@@ -28,8 +28,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Alice&family=Source+Sans+3:ital,wght@0,200..900;1,200..900&display=swap" rel="stylesheet">
     <link rel="manifest" href="/manifest.json">
-    <link rel="icon" href="/assets/img/favicon.png?v=2">
-    <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png?v=2">
+    <link rel="icon" href="/assets/img/favicon.png?v=3">
+    <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png?v=3">
     <meta name="apple-mobile-web-app-title" content="Kalimi Jamaat">
     <meta name="theme-color" content="#c36d29">
     <script defer src="/assets/js/portal-pwa.js?v=2"></script>
@@ -60,3 +60,4 @@
 </head>
 
 <body>
+    <?php require_once dirname(__DIR__, 2) . '/includes/app-switcher.php'; ?>

@@ -148,7 +148,6 @@ if (isset($authUrl) || isset($_GET['status'])) {
 				<div class="col-12 offset-sm-2 col-sm-8 offset-lg-3 col-lg-6">
 					<div class="card">
 						<div class="card-body">
-							<div class="text-start"><a class="btn btn-light btn-sm" href="/"><i class="bi bi-grid" aria-hidden="true"></i> All Apps</a></div>
 							<img class="img-fluid mx-auto d-block" src="assets/img/logo.avif"
 								alt="Faiz ul Mawaid il Burhaniyah (Kalimi Mohalla - Poona)" width="253" height="253" />
 							<hr>

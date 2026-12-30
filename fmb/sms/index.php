@@ -100,9 +100,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         padding-bottom: 70px;
       }
     </style>
-  </head>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css">
+</head>
 
   <body>
+      <?php require_once dirname(__DIR__, 2) . '/includes/app-switcher.php'; ?>
     <div class="modal fade" tabindex="-1" role="dialog" id='sure_modal'>
       <div class="modal-dialog">
         <div class="modal-content">

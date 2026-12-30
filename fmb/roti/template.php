@@ -25,9 +25,11 @@ if( is_record_found($result) ) {
   <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
   <script src="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/js/bootstrap.min.js"></script> -->
 
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css">
 </head>
 
 <body>
+    <?php require_once dirname(__DIR__, 2) . '/includes/app-switcher.php'; ?>
 
   <nav class="navbar navbar-expand-sm bg-success navbar-dark">
     <div class="container-fluid">
