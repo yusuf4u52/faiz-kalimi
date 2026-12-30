@@ -22,13 +22,13 @@ body:has(.offcanvas.show, dialog[open]) #kj-apps { display: none; }
   text-decoration: none;
 }
 #kj-apps button {
-  background: var(--fmb-teal, #3d7373);
-  color: white;
+  background: #c36d29;
+  color: #19120e;
   border-radius: 30px;
   box-shadow: 0 2px 8px #15333135;
   cursor: pointer;
 }
-#kj-apps button:hover, #kj-apps button:active { background: #2c5858; }
+#kj-apps button:hover, #kj-apps button:active { background: #984a15; color: white; }
 #kj-links {
   position: absolute;
   right: 0;

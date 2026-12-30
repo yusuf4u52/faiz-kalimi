@@ -4,7 +4,7 @@ const legacy = self.registration.scope === self.location.origin + "/fmb/";
 const prefix = "kalimi-portal-static-";
 const version = prefix + "1";
 const assets = new Map([
-  ["/assets/css/portal.css?v=1", "style"],
+  ["/assets/css/portal.css?v=2", "style"],
   ["/fmb/assets/css/main.css?v=1", "style"],
   ["/fmb/assets/img/bg-header.avif", "image"],
   ["/rsvp/assets/img/logo.avif", "image"],

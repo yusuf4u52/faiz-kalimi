@@ -1,4 +1,4 @@
-<link rel="stylesheet" href="/assets/css/app-switcher.css?v=1">
+<link rel="stylesheet" href="/assets/css/app-switcher.css?v=2">
 <nav id="kj-apps" aria-label="Applications" hidden>
     <button type="button" aria-expanded="false" aria-controls="kj-links">
         <i class="bi bi-grid" aria-hidden="true"></i> All Apps
