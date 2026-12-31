@@ -142,7 +142,12 @@ $itsNos = array_values(array_unique(array_map(
     static fn (array $r): string => (string) $r['itsNo'],
     $dueRows
 )));
-$hofByIts = MemberContacts::byIts(MemberContacts::connection(), $itsNos);
+try {
+    $hofByIts = MemberContacts::byIts(MemberContacts::connection(), $itsNos);
+} catch (\Throwable $e) {
+    error_log('[jamaat/reports] Contact lookup failed: ' . $e->getMessage());
+    $hofByIts = [];
+}
 
 // true: HOFs without an email skip the expensive Faiz/Hoob lookups (they'd be
 // skipped before sending anyway).

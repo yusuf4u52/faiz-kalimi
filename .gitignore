@@ -14,3 +14,4 @@ jamaat/config/cacert.pem
 jamaat/output/*.pdf
 jamaat/cache/
 *.log
+!jamaat/migrations/*.sql

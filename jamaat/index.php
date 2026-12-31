@@ -280,7 +280,7 @@ function build_sabeel_report(array $config, string $sabeelNo): array
         static fn (array $row): string => (string) ($row['itsNo'] ?? ''),
         $dueRows
     )));
-    $hofByIts = MemberContacts::byIts(MemberContacts::connection(), $itsNos);
+    $hofByIts = load_hof_contacts($itsNos);
 
     $builder = new SabeelReportBuilder($client);
     $reports = $builder->buildFromDueRows($dueRows, $hofByIts, $madresaFeeRows, $madresaStudentRoster, $fiscalYearLabel);
@@ -296,6 +296,25 @@ function build_sabeel_report(array $config, string $sabeelNo): array
     return ['report' => $report, 'fiscalYearLabel' => $fiscalYearLabel];
 }
 
+/**
+ * Load HOF contacts for the given ITS numbers. A failure here (missing
+ * jamaat_members table, DB hiccup) must not take the whole statement down;
+ * MemberContacts logs the error and returns what it could load.
+ *
+ * @param string[] $itsNos
+ * @return array<string, array<string, string>>
+ */
+function load_hof_contacts(array $itsNos): array
+{
+    try {
+        return MemberContacts::byIts(MemberContacts::connection(), $itsNos);
+    } catch (\Throwable $e) {
+        error_log('[jamaat/index.php] Contact lookup failed: ' . $e->getMessage());
+
+        return [];
+    }
+}
+
 /** Re-attach the HOF's current contact details from DB before rendering. */
 function attach_hof_contact(?array &$report): void
 {
@@ -303,7 +322,20 @@ function attach_hof_contact(?array &$report): void
         return;
     }
     $itsNo = (string) ($report['itsNo'] ?? '');
-    $report['hof'] = $itsNo !== '' ? MemberContacts::forIts(MemberContacts::connection(), $itsNo) : [];
+    if ($itsNo === '') {
+        $report['hof'] = [];
+
+        return;
+    }
+
+    try {
+        $report['hof'] = MemberContacts::forIts(MemberContacts::connection(), $itsNo);
+    } catch (\Throwable $e) {
+        error_log('[jamaat/index.php] Contact lookup failed: ' . $e->getMessage());
+        if (!isset($report['hof']) || !is_array($report['hof'])) {
+            $report['hof'] = [];
+        }
+    }
 }
 
 $configPath = __DIR__ . '/config/config.php';

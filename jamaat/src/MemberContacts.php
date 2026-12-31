@@ -39,21 +39,25 @@ final class MemberContacts
             return [];
         }
 
-        $placeholders = implode(',', array_fill(0, count($itsNos), '?'));
-        $stmt = $db->prepare(
-            'SELECT `its_no`, `full_name`, `email`, `mobile`, `address` '
-            . "FROM `jamaat_members` WHERE `its_no` IN ({$placeholders})"
-        );
-        $stmt->execute($itsNos);
-
         $contacts = [];
-        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
-            $contacts[(string) $row['its_no']] = [
-                'fullname' => (string) $row['full_name'],
-                'email' => (string) $row['email'],
-                'mobile' => (string) $row['mobile'],
-                'address' => (string) $row['address'],
-            ];
+        try {
+            $placeholders = implode(',', array_fill(0, count($itsNos), '?'));
+            $stmt = $db->prepare(
+                'SELECT `its_no`, `full_name`, `email`, `mobile`, `address` '
+                . "FROM `jamaat_members` WHERE `its_no` IN ({$placeholders})"
+            );
+            $stmt->execute($itsNos);
+
+            foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+                $contacts[(string) $row['its_no']] = [
+                    'fullname' => (string) $row['full_name'],
+                    'email' => (string) $row['email'],
+                    'mobile' => (string) $row['mobile'],
+                    'address' => (string) $row['address'],
+                ];
+            }
+        } catch (\Throwable $e) {
+            error_log('[MemberContacts] jamaat_members lookup failed: ' . $e->getMessage());
         }
 
         return $contacts;
