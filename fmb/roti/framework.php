@@ -104,7 +104,11 @@ function getPageName()
  * Database Function
  */
 
-function execute_query($sql, $update = false)
+/**
+ * Run one statement. Values go in $params and are bound to the ? marks in
+ * $sql; never put request data in $sql itself.
+ */
+function execute_query($sql, $update = false, $params = [])
 {
     global $link;
     $resp = json_decode('{}');
@@ -113,38 +117,50 @@ function execute_query($sql, $update = false)
     $resp->count = 0;
 
     try {
-        //code...
-        $result = mysqli_query($link, $sql);
+        $stmt = mysqli_prepare($link, $sql);
+        if ($stmt === false) {
+            throw new Exception(mysqli_error($link));
+        }
+        if (count($params) > 0) {
+            $values = array_map('strval', array_values($params));
+            mysqli_stmt_bind_param($stmt, str_repeat('s', count($values)), ...$values);
+        }
+        if (!mysqli_stmt_execute($stmt)) {
+            throw new Exception(mysqli_stmt_error($stmt));
+        }
 
         if ($update) {
-            $resp->count = mysqli_affected_rows($link);
+            $resp->count = mysqli_stmt_affected_rows($stmt);
         } else {
-            if (($count = $result->num_rows) > 0) {
-                $resp->data = $result->fetch_all(MYSQLI_ASSOC);
-                $resp->count = $count;
+            $result = mysqli_stmt_get_result($stmt);
+            // Prepared statements return native ints; views compare strings.
+            foreach ($result->fetch_all(MYSQLI_ASSOC) as $row) {
+                $resp->data[] = array_map(fn($value) => is_null($value) ? null : (string) $value, $row);
             }
-            // Free result set
+            $resp->count = count($resp->data);
             $result->free_result();
         }
+        mysqli_stmt_close($stmt);
 
         $resp->success = true;
 
-    } catch (exception $th) {
-        $resp->error = mysqli_error($link);
+    } catch (Exception $th) {
+        $resp->error = $th->getMessage();
     }
 
     return $resp;
 }
 
-function fetch_data($sql = null)
+function fetch_data($sql, $params = [])
 {
-    return execute_query($sql);
+    return execute_query($sql, false, $params);
 }
 
-function change_data($sql)
+function change_data($sql, $params = [])
 {
-    return execute_query($sql, true);
+    return execute_query($sql, true, $params);
 }
+
 function is_record_found($result)
 {
     return isset($result) && $result->success && $result->count > 0 ? true : false;

@@ -92,6 +92,14 @@ if (in_array($action, $selfServiceActions, true) && (string) $thali !== (string)
     exit;
 }
 
+// Admin actions may target any thali, so only roles that can open
+// thalisearch.php (where these forms live) may use them. $roles is set by
+// _authCheck.php only for users found in the users table.
+if (in_array($action, $adminActions, true) && !array_intersect($roles ?? [], ['superadmin', 'admin', 'staff'])) {
+    header("Location: /fmb/users/index.php");
+    exit;
+}
+
 date_default_timezone_set('Asia/Kolkata');
 
 if (in_array($action, ['stop_thali', 'stop_date_thali', 'start_thali'], true)) {

@@ -118,8 +118,45 @@ function get_user_record_for($itsid)
     return $result->success && $result->count > 0 ? $result->data[0] : null;
 }
 
+/**
+ * Check a password against a kl_shehrullah_roles row. Rows saved before
+ * passwords were hashed still hold plain text; those are hashed on the first
+ * successful login.
+ */
+function verify_user_password($user, $password)
+{
+    $stored = (string) $user->passwd;
+    $password = (string) $password;
+
+    if (password_get_info($stored)['algo']) {
+        return password_verify($password, $stored);
+    }
+
+    if ($stored === '' || !hash_equals($stored, $password)) {
+        return false;
+    }
+
+    run_statement(
+        'UPDATE kl_shehrullah_roles SET passwd=? WHERE itsid=?;',
+        password_hash($password, PASSWORD_DEFAULT),
+        $user->itsid
+    );
+    return true;
+}
+
+/**
+ * $password is plain text and is hashed here. Pass null to keep the
+ * existing user's current password.
+ */
 function add_user_record($itsid, $name, $password, $roles)
 {
+    if (is_null($password)) {
+        $query = 'UPDATE kl_shehrullah_roles SET name=?, roles=? WHERE itsid=?;';
+        $result = run_statement($query, $name, $roles, $itsid);
+        return $result->success ? null : $result->message;
+    }
+
+    $password = password_hash($password, PASSWORD_DEFAULT);
     $query = 'INSERT INTO kl_shehrullah_roles (itsid, name, passwd, roles)
     VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE name=?, passwd=?, roles=?;';
     $result = run_statement($query, $itsid, $name, $password, $roles, $name, $password, $roles);
