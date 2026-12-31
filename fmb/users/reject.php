@@ -12,12 +12,18 @@ require '_sendMail.php';
  * invalid SQL that would fail every time (and, with the old
  * `or die(mysqli_error($link))`, would have dumped a raw SQL error to
  * the browser instead of silently doing nothing).
+ *
+ * BUG FIX: this used to match on Email_id, so a blank or shared email could
+ * hard-stop other people's thalis. Match the single request by id, and only
+ * while it is still a new request (same condition as pendingactions.php).
  */
 db_query(
     $link,
-    "UPDATE thalilist SET Active = 0, hardstop = 1, hardstop_comment = 'Not delivered to your address.' WHERE Email_id = ?",
-    "s",
-    [$_POST['email'] ?? '']
+    "UPDATE thalilist
+     SET Active = 0, hardstop = 1, hardstop_comment = 'Not delivered to your address.'
+     WHERE id = ? AND Thali IS NULL AND Active IS NULL",
+    "i",
+    [(int) ($_POST['id'] ?? 0)]
 );
 
 $msgvar = 'Salam %name%,<br><br>

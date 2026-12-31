@@ -4,12 +4,12 @@
 # Everything else here (credentials, the scraper, generated PDFs) must never
 # be served over HTTP.
 <IfModule mod_authz_core.c>
-    <FilesMatch "^(?!index\.php$).*$">
+    <FilesMatch "^(?!index\.php$).+$">
         Require all denied
     </FilesMatch>
 </IfModule>
 <IfModule !mod_authz_core.c>
-    <FilesMatch "^(?!index\.php$).*$">
+    <FilesMatch "^(?!index\.php$).+$">
         Order deny,allow
         Deny from all
     </FilesMatch>
