@@ -57,6 +57,22 @@ function save_quran_recite_data($its_id, $quran_count, $tilawat_data)
     return $result->success ? null : $result->message;
 }
 
+/**
+ * Make sure the per-year form opening column exists (see
+ * shehrullah/sql/add_form_starts_at.sql). Safe to call on every save.
+ */
+function ensure_form_starts_at_column()
+{
+    $check = run_statement("SHOW COLUMNS FROM kl_shehrullah_config LIKE 'form_starts_at'");
+    if ($check->success && $check->count > 0) {
+        return true;
+    }
+
+    $alter = run_statement("ALTER TABLE kl_shehrullah_config ADD COLUMN form_starts_at VARCHAR(19) NOT NULL DEFAULT ''");
+
+    return $alter->success;
+}
+
 function add_markaz_hub_data(
     $year,
     $start_eng_date,
@@ -73,11 +89,18 @@ function add_markaz_hub_data(
     $khajoor,
     $chair,
     $parking,
-    $pirsu
+    $pirsu,
+    $form_starts_at = ''
 ) {
-    $query = 'INSERT INTO kl_shehrullah_config (year, start_eng_date, full_niyaz, half_niyaz, family_niyaz, per_kid_niyaz,zero_hub_age, half_hub_age,sehori, iftar, zabihat, fateha, khajoor, chair, parking, pirsu)
-    values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE start_eng_date=?,full_niyaz=?, half_niyaz=?, family_niyaz=?, per_kid_niyaz=?,zero_hub_age=?, half_hub_age=?,sehori=?, iftar=?, zabihat=?, fateha=?, khajoor=?, chair=?, parking=?, pirsu=?;';
-    $result = run_statement($query, $year, $start_eng_date, $full_niyaz, $half_niyaz, $family_niyaz, $per_kid_niyaz, $zero_hub_age, $half_hub_age, $sehori, $iftar, $zabihat, $fateha, $khajoor, $chair, $parking, $pirsu, $start_eng_date, $full_niyaz, $half_niyaz, $family_niyaz, $per_kid_niyaz, $zero_hub_age, $half_hub_age, $sehori, $iftar, $zabihat, $fateha, $khajoor, $chair, $parking, $pirsu);
+    if (!ensure_form_starts_at_column()) {
+        return 'Could not prepare the form_starts_at column in kl_shehrullah_config.';
+    }
+
+    // $form_starts_at is an IST wall-clock 'Y-m-d H:i:s' string, or '' when
+    // no opening time is scheduled (gate stays closed).
+    $query = 'INSERT INTO kl_shehrullah_config (year, start_eng_date, full_niyaz, half_niyaz, family_niyaz, per_kid_niyaz,zero_hub_age, half_hub_age,sehori, iftar, zabihat, fateha, khajoor, chair, parking, pirsu, form_starts_at)
+    values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE start_eng_date=?,full_niyaz=?, half_niyaz=?, family_niyaz=?, per_kid_niyaz=?,zero_hub_age=?, half_hub_age=?,sehori=?, iftar=?, zabihat=?, fateha=?, khajoor=?, chair=?, parking=?, pirsu=?, form_starts_at=?;';
+    $result = run_statement($query, $year, $start_eng_date, $full_niyaz, $half_niyaz, $family_niyaz, $per_kid_niyaz, $zero_hub_age, $half_hub_age, $sehori, $iftar, $zabihat, $fateha, $khajoor, $chair, $parking, $pirsu, $form_starts_at, $start_eng_date, $full_niyaz, $half_niyaz, $family_niyaz, $per_kid_niyaz, $zero_hub_age, $half_hub_age, $sehori, $iftar, $zabihat, $fateha, $khajoor, $chair, $parking, $pirsu, $form_starts_at);
     return $result->success ? null : $result->message;
 }
 
@@ -192,30 +215,15 @@ function delete_booking($hof_id, $slot_id) {
 //////
 
 function family_stats_for($hof_id) {
-    $year = get_current_hijri_year();
     $query = 'SELECT 
-    count(case when Gender = "Male" and Misaq = "Done" then 1 else null end) mardo ,
-    count(case when Gender = "Female" and Misaq = "Done" then 1 else null end) bairao ,
-    count(case when Misaq = "Not Done" then 1 else null end) kids 
-    FROM ITS_RECORD WHERE HOF_ID = ?;';
+    count(case when gender = "Male" and misaq = "Done" then 1 else null end) mardo ,
+    count(case when gender = "Female" and misaq = "Done" then 1 else null end) bairao ,
+    count(case when misaq = "Not Done" then 1 else null end) kids 
+    FROM jamaat_members WHERE hof_its = ?;';
 
     $result = run_statement($query, $hof_id);
     return $result->success && $result->count > 0 ? $result->data[0] : null;
-
 }
-
-// function family_stats_for($hof_id) {
-//     $year = get_current_hijri_year();
-//     $query = 'SELECT 
-//     count(case when gender = "Male" and misaq = "Done" then 1 else null end) mardo ,
-//     count(case when gender = "Female" and misaq = "Done" then 1 else null end) bairao ,
-//     count(case when misaq = "Not Done" then 1 else null end) kids 
-//     FROM its_data WHERE hof_id = ?;';
-
-//     $result = run_statement($query, $hof_id);
-//     return $result->success && $result->count > 0 ? $result->data[0] : null;
-
-// }
 
 function get_hijri_records()
 {
@@ -247,13 +255,24 @@ function get_sabeel_data($sabeel)
     return $result->success && $result->count > 0 ? $result->data[0] : null;
 }
 
+/**
+ * Legacy-named lookup now served from jamaat_members (single source of truth).
+ * Accepts an ITS number, HOF ITS or Sabeel/Thali number and returns the legacy
+ * property names expected by existing views.
+ */
 function get_thaalilist_data($sabeel_hof)
 {
-
-    $query = 'SELECT Thali, NAME, CONTACT, sabeelType, ITS_No, 
-    Email_ID,wingflat,society,Full_Address,WhatsApp, sector
-    FROM thalilist WHERE ITS_No=? or Thali=?;';
-    $result = run_statement($query, $sabeel_hof, $sabeel_hof);
+    $query = 'SELECT 
+    sabeel_no AS Thali, full_name AS NAME, mobile AS CONTACT, "" AS sabeelType,
+    its_no AS ITS_No, email AS Email_ID, semail AS SEmail_ID,
+    wingflat, society, address AS Full_Address, whatsapp AS WhatsApp,
+    sector, subsector, hof_its
+    FROM jamaat_members
+    WHERE its_no=? OR hof_its=? OR sabeel_no=?
+    ORDER BY CASE WHEN its_no=? THEN 0 WHEN hof_its=? THEN 1 ELSE 2 END,
+             CASE WHEN member_type="HOF" THEN 0 ELSE 1 END
+    LIMIT 1;';
+    $result = run_statement($query, $sabeel_hof, $sabeel_hof, $sabeel_hof, $sabeel_hof, $sabeel_hof);
     return $result->success && $result->count > 0 ? $result->data[0] : null;
 }
 
@@ -306,7 +325,7 @@ function get_filtered_receipt_data($year, $from_date = '', $to_date = '', $statu
               cb.name as createdby_name,
               rb.name as received_by_name
               FROM kl_shehrullah_collection_record cr
-              LEFT JOIN its_data hof ON hof.its_id = cr.hof_id
+              LEFT JOIN jamaat_members hof ON hof.its_no = cr.hof_id
               LEFT JOIN kl_shehrullah_roles cb ON cb.itsid = cr.createdby
               LEFT JOIN kl_shehrullah_roles rb ON rb.itsid = cr.received_by
               WHERE cr.year=?';
@@ -400,7 +419,7 @@ function get_collection_record($id, $year) {
     m.full_name, u.name as createdby_name, rb.name as received_by_name
     FROM kl_shehrullah_collection_record cr 
     JOIN kl_shehrullah_takhmeen t ON t.hof_id = cr.hof_id AND t.year = cr.year
-    JOIN its_data m  ON t.hof_id = m.its_id
+    JOIN jamaat_members m  ON t.hof_id = m.its_no
     LEFT JOIN kl_shehrullah_roles u ON u.itsid = cr.createdby
     LEFT JOIN kl_shehrullah_roles rb ON rb.itsid = cr.received_by
     where cr.id = ? and cr.year=?';
@@ -625,20 +644,25 @@ function get_cash_receipt_summary($year, $from_date = '', $to_date = '', $status
 
 function get_members_for($hof_id)
 {
-    $query = 'SELECT * FROM its_data WHERE hof_id=? and mohallah="Other" and shehrullah="N";';
+    $query = 'SELECT its_no AS its_id, hof_its AS hof_id, its_no, hof_its, full_name, age, gender, misaq,
+    sector, subsector, mohallah, shehrullah, email, mobile, whatsapp, address
+    FROM jamaat_members WHERE hof_its=? and mohallah="Other" and shehrullah="N";';
     $result = run_statement($query, $hof_id);
     return $result->success && $result->count > 0 ? $result->data : [];
 }
 
 function allow_members_for_shehrullah($its_id)
 {
-    $query = 'UPDATE its_data SET shehrullah="Y" WHERE its_id=? and mohallah="Other";';
+    $query = 'UPDATE jamaat_members SET shehrullah="Y" WHERE its_no=? and mohallah="Other";';
     $result = run_statement($query, $its_id);
     return $result->success && $result->count > 0 ? true : $result->message;
 }
 
 function get_its_record_for($hof_id) {
-    $query = 'SELECT * FROM ITS_RECORD WHERE ITS_ID = ? and HOF_ID = ?;';
+    $query = 'SELECT its_no AS ITS_ID, hof_its AS HOF_ID, full_name AS Full_Name,
+    gender AS Gender, age AS Age, misaq AS Misaq, mobile AS Mobile, email AS Email,
+    whatsapp AS WhatsApp_No, address AS Address, sector AS Sector, subsector AS Sub_Sector
+    FROM jamaat_members WHERE its_no = ? AND hof_its = ?;';
     $result = run_statement($query, $hof_id, $hof_id);
     if ($result->count > 0) {
         return $result->data[0];
@@ -649,9 +673,12 @@ function get_its_record_for($hof_id) {
 function get_hof_data($hof_id)
 {
     $query = 'SELECT     
-    m.its_id,m.hof_id,m.full_name,m.age,m.gender,m.sector,m.subsector,m.mohallah,m.email,m.address
-    FROM its_data m    
-    WHERE m.its_id = ?;';
+    m.its_no AS its_id, m.hof_its AS hof_id, m.its_no, m.hof_its,
+    m.full_name, m.age, m.gender, m.sector, m.subsector, m.mohallah, m.misaq,
+    m.email, m.semail AS SEmail_ID, m.mobile, m.whatsapp AS WhatsApp,
+    m.address AS Full_Address, m.wingflat, m.society
+    FROM jamaat_members m    
+    WHERE m.its_no = ?;';
     $result = run_statement($query, $hof_id);
     if ($result->count > 0) {
         return $result->data[0];
@@ -665,10 +692,10 @@ function get_attendees_data_for_nonsab($hof_id, $hijri_year, $attends = false)
     case when sa.masalla is null then "" else sa.masalla end as masalla, 
     case when sa.attendance_type is null then "Y" else sa.attendance_type end as attendance_type,
     case when sa.chair_preference is null then "N" else sa.chair_preference end as chair_preference,
-    m.its_id,m.full_name,m.age,m.gender,m.sector,m.subsector,m.mohallah,m.photo_pending
-    FROM its_data m
-    LEFT JOIN  kl_shehrullah_attendees sa ON m.its_id = sa.its_id and sa.year = ?
-    WHERE m.hof_id = ?  ';
+    m.its_no AS its_id, m.full_name, m.age, m.gender, m.sector, m.subsector, m.mohallah
+    FROM jamaat_members m
+    LEFT JOIN  kl_shehrullah_attendees sa ON m.its_no = sa.its_id and sa.year = ?
+    WHERE m.hof_its = ?  ';
 
     $params = [];
     if ($attends) {
@@ -689,10 +716,10 @@ function get_attendees_data_for($hof_id, $hijri_year, $attends = false)
     case when sa.masalla is null then ? else sa.masalla end as masalla, 
     case when sa.attendance_type is null then ? else sa.attendance_type end as attendance_type,
     case when sa.chair_preference is null then ? else sa.chair_preference end as chair_preference,
-    m.its_id,m.full_name,m.age,m.gender,m.sector,m.subsector,m.mohallah
-    FROM its_data m
-    LEFT JOIN  kl_shehrullah_attendees sa ON m.its_id = sa.its_id and sa.year = ?
-    WHERE m.hof_id = ?';
+    m.its_no AS its_id, m.full_name, m.age, m.gender, m.sector, m.subsector, m.mohallah
+    FROM jamaat_members m
+    LEFT JOIN  kl_shehrullah_attendees sa ON m.its_no = sa.its_id and sa.year = ?
+    WHERE m.hof_its = ?';
 	
 	//Removed this condition to avoid Seems other mohalla error.
     //and (m.mohallah = "Kalimi" OR m.shehrullah="Y") 
@@ -857,47 +884,13 @@ function getNiyazOptions($familyHub, $markaz_data)
     ]));
 }
 
-function prepare_its_transit()
-{
-   $query = 'DELETE FROM its_data_transit; INSERT INTO its_data_transit SELECT * FROM its_data; UPDATE its_data_transit SET mohallah=?;';
-    $result = run_statement($query, 'Other');
-    return $result->success ? true : false;
-}
-
-function move_from_transit_to_its_data()
-{
-    $query = 'DELETE FROM its_data; INSERT INTO its_data SELECT * FROM its_data_transit;';
-    $result = run_statement($query);
-    return $result->success ? true : false;
-
-}
-
-function add_to_transit(
-    $its_id,
-    $hof_id,
-    $sabeel_no,
-    $full_name,
-    $age,
-    $misaq,
-    $address,
-    $gender,
-    $sector,
-    $subsector
-) {
-    $query = 'INSERT INTO its_data_transit (its_id,hof_id,sabeel_no,full_name,age,misaq,address,gender,sector,subsector,mohallah) 
-    VALUES (?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE hof_id=?,sabeel_no=?,full_name=?,age=?,misaq=?,address=?,
-    gender=?,sector=?,subsector=?,mohallah=?;';
-    $result = run_statement($query, $its_id, $hof_id, $sabeel_no, $full_name, $age, $misaq, $address, $gender, $sector, $subsector, 'Kalimi', $hof_id, $sabeel_no, $full_name, $age, $misaq, $address, $gender, $sector, $subsector, 'Kalimi');
-    return $result;
-}
-
-
 function add_family_member($hof_id, $sabeel, $its_id, $full_name, $gender, $age, $misaq)
 {
-    $query = 'INSERT INTO its_data (hof_id, sabeel_no,its_id,full_name,gender,age,misaq,mohallah)
-    VALUES (?,?,?,?,?,?,?,"Other");';
+    $member_type = ((string) $hof_id === (string) $its_id) ? 'HOF' : 'FM';
+    $query = 'INSERT INTO jamaat_members (its_no, hof_its, member_type, sabeel_no, full_name, gender, age, misaq, mohallah, origin)
+    VALUES (?,?,?,?,?,?,?,?,"Other","local");';
 
-    $result = run_statement($query, $hof_id, $sabeel, $its_id, $full_name, $gender, $age, $misaq);
+    $result = run_statement($query, $its_id, $hof_id, $member_type, $sabeel, $full_name, $gender, $age, $misaq);
     return $result;
 }
 
@@ -915,7 +908,7 @@ function get_registration_summary($hijri) {
     count(CASE WHEN a.chair_preference = "Y" THEN 1 ELSE NULL END) as chairs,
     t.pirsa_count,t.takhmeen, t.zabihat_count
     FROM kl_shehrullah_attendees a
-    JOIN its_data i ON i.its_id = a.its_id
+    JOIN jamaat_members i ON i.its_no = a.its_id
     JOIN kl_shehrullah_takhmeen t ON t.hof_id = a.hof_id
     WHERE t.year=? and a.year=? and t.takhmeen >= 0
     GROUP BY a.hof_id    
@@ -942,9 +935,9 @@ function get_registration_data($hijri)
     count(CASE WHEN a.chair_preference = "Y" THEN 1 ELSE NULL END) as chairs
     ,t.pirsa_count,t.takhmeen, t.whatsapp, t.zabihat_count
     FROM kl_shehrullah_attendees a
-    JOIN its_data i ON i.its_id = a.its_id
+    JOIN jamaat_members i ON i.its_no = a.its_id
     JOIN kl_shehrullah_takhmeen t ON t.hof_id = a.hof_id
-    JOIN its_data hof ON hof.its_id = a.hof_id
+    JOIN jamaat_members hof ON hof.its_no = a.hof_id
     WHERE t.year=? and a.year=? and t.takhmeen >= 0 GROUP BY a.hof_id;';    
 
     $result = run_statement($query, $hijri, $hijri);
@@ -962,7 +955,7 @@ function get_registration_data($hijri)
 
 function get_itsdata_for($hof_id)
 {
-    $query = 'SELECT * FROM its_data WHERE its_id=?;';
+    $query = 'SELECT *, its_no AS its_id, hof_its AS hof_id FROM jamaat_members WHERE its_no=?;';
     $result = run_statement($query, $hof_id);
     return $result->success && $result->count > 0 ? $result->data[0] : null;
 }
@@ -1030,11 +1023,11 @@ function add_medical_data($hof_id, $full_name, $age, $height_cm, $weight_kg, $bp
 
 function get_medical_data($hof_id) {
     $year = get_current_hijri_year();
-    $query = 'SELECT i.*, 
+    $query = 'SELECT i.*, i.its_no AS its_id,
     m.height_cm, m.weight_kg, m.bp_systolic, m.bp_diastolic, m.random_blood_sugar_mgdl, m.pledge_reduce_kg, m.pledge_target_date     
-    FROM its_data i 
-    LEFT JOIN kl_shehrullah_medical_test_result m ON i.its_id = m.its_id and m.hijri=?
-    WHERE i.its_id=?;';
+    FROM jamaat_members i
+    LEFT JOIN kl_shehrullah_medical_test_result m ON i.its_no = m.its_id and m.hijri=?
+    WHERE i.its_no=?;';
     $result = run_statement($query, $year, $hof_id);
     return $result->success && $result->count > 0 ? $result->data[0] : null;
 }
@@ -1142,7 +1135,7 @@ function get_all_seat_exceptions() {
     $hijri_year = get_current_hijri_year();
     $query = 'SELECT e.*, m.full_name, t.takhmeen, t.whatsapp, t.sabeel, gb.name as granted_by_name
               FROM kl_shehrullah_seat_exceptions e
-              LEFT JOIN its_data m ON m.its_id = e.hof_id
+              LEFT JOIN jamaat_members m ON m.its_no = e.hof_id
               LEFT JOIN kl_shehrullah_takhmeen t ON t.hof_id = e.hof_id AND t.year = e.hijri_year
               LEFT JOIN kl_shehrullah_roles gb ON gb.itsid = e.granted_by
               WHERE e.hijri_year = ? AND e.is_active = "Y"
@@ -1323,10 +1316,10 @@ function get_attendees_for_seat_selection($hof_id) {
               alloc.area_code as allocated_area, alloc.seat_number, alloc.allocated_by,
               areas.area_name as allocated_area_name, ab.full_name as allocated_by_name
               FROM kl_shehrullah_attendees sa
-              JOIN its_data m ON m.its_id = sa.its_id
+              JOIN jamaat_members m ON m.its_no = sa.its_id
               LEFT JOIN kl_shehrullah_seat_allocation alloc ON alloc.its_id = sa.its_id AND alloc.hijri_year = ? AND alloc.status = "reserved"
               LEFT JOIN kl_shehrullah_seating_areas areas ON areas.area_code = alloc.area_code AND areas.hijri_year = ?
-              LEFT JOIN its_data ab ON ab.its_id = alloc.allocated_by
+              LEFT JOIN jamaat_members ab ON ab.its_no = alloc.allocated_by
               WHERE sa.hof_id = ? AND sa.year = ? 
               AND sa.attendance_type = "Y" AND m.misaq = "Done"
               ORDER BY m.age DESC';
@@ -1343,10 +1336,10 @@ function get_all_attendees_for_display($hof_id) {
               alloc.area_code as allocated_area, alloc.seat_number, alloc.allocated_by,
               areas.area_name as allocated_area_name, ab.full_name as allocated_by_name
               FROM kl_shehrullah_attendees sa
-              JOIN its_data m ON m.its_id = sa.its_id
+              JOIN jamaat_members m ON m.its_no = sa.its_id
               LEFT JOIN kl_shehrullah_seat_allocation alloc ON alloc.its_id = sa.its_id AND alloc.hijri_year = ? AND alloc.status = "reserved"
               LEFT JOIN kl_shehrullah_seating_areas areas ON areas.area_code = alloc.area_code AND areas.hijri_year = ?
-              LEFT JOIN its_data ab ON ab.its_id = alloc.allocated_by
+              LEFT JOIN jamaat_members ab ON ab.its_no = alloc.allocated_by
               WHERE sa.hof_id = ? AND sa.year = ? 
               AND sa.attendance_type = "Y"
               ORDER BY m.age DESC';
@@ -1362,9 +1355,9 @@ function get_eligible_areas_for_attendee($its_id, $hof_id) {
     
     // Get attendee info
     $query = 'SELECT m.*, sa.chair_preference 
-              FROM its_data m 
-              JOIN kl_shehrullah_attendees sa ON sa.its_id = m.its_id AND sa.year = ?
-              WHERE m.its_id = ?';
+              FROM jamaat_members m 
+              JOIN kl_shehrullah_attendees sa ON sa.its_id = m.its_no AND sa.year = ?
+              WHERE m.its_no = ?';
     $result = run_statement($query, $hijri_year, $its_id);
     if (!$result->success || $result->count == 0) {
         return [];
@@ -1443,7 +1436,7 @@ function get_seat_allocations_for_family($hof_id) {
     $query = 'SELECT alloc.*, areas.area_name, m.full_name, ab.name as allocated_by_name
               FROM kl_shehrullah_seat_allocation alloc
               JOIN kl_shehrullah_seating_areas areas ON areas.area_code = alloc.area_code AND areas.hijri_year = alloc.hijri_year
-              LEFT JOIN its_data m ON m.its_id = alloc.its_id
+              LEFT JOIN jamaat_members m ON m.its_no = alloc.its_id
               LEFT JOIN kl_shehrullah_roles ab ON ab.itsid = alloc.allocated_by
               WHERE alloc.hof_id = ? AND alloc.hijri_year = ? AND alloc.status = "reserved"
               ORDER BY alloc.allocated_at';
@@ -1577,8 +1570,8 @@ function admin_pre_allocate_seat($its_id, $hof_id, $area_code, $seat_number, $al
     
     // Validation 1: Check gender compatibility
     $gender_query = 'SELECT m.gender, a.gender as area_gender, a.area_name
-                     FROM its_data m, kl_shehrullah_seating_areas a
-                     WHERE m.its_id = ? AND a.area_code = ? AND a.hijri_year = ?';
+                     FROM jamaat_members m, kl_shehrullah_seating_areas a
+                     WHERE m.its_no = ? AND a.area_code = ? AND a.hijri_year = ?';
     $gender_result = run_statement($gender_query, $its_id, $area_code, $hijri_year);
     if (!$gender_result->success || $gender_result->count == 0) {
         return ['success' => false, 'error' => 'INVALID_AREA'];
@@ -1655,8 +1648,8 @@ function get_all_seat_allocations() {
               hof.full_name as hof_name, ab.name as allocated_by_name
               FROM kl_shehrullah_seat_allocation alloc
               JOIN kl_shehrullah_seating_areas areas ON areas.area_code = alloc.area_code AND areas.hijri_year = alloc.hijri_year
-              LEFT JOIN its_data m ON m.its_id = alloc.its_id
-              LEFT JOIN its_data hof ON hof.its_id = alloc.hof_id
+              LEFT JOIN jamaat_members m ON m.its_no = alloc.its_id
+              LEFT JOIN jamaat_members hof ON hof.its_no = alloc.hof_id
               LEFT JOIN kl_shehrullah_roles ab ON ab.itsid = alloc.allocated_by
               WHERE alloc.hijri_year = ? AND alloc.status = "reserved"
               ORDER BY areas.area_name, alloc.seat_number, alloc.allocated_at';

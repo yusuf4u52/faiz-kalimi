@@ -63,6 +63,21 @@ function show_input_year()
                     </div>
                 </div>
                 <div class="mb-3 row">
+                    <label for="form_starts_at" class="col-4 form-label">Form Opens At (IST)</label>
+                    <div class="col-8">
+                        <?php
+                        $form_starts_at_value = '';
+                        if (!empty($hijri_data->form_starts_at)
+                            && preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', (string) $hijri_data->form_starts_at)) {
+                            $form_starts_at_value = str_replace(' ', 'T', substr((string) $hijri_data->form_starts_at, 0, 16));
+                        }
+                        ?>
+                        <input type='datetime-local' class='form-control' name='form_starts_at' id='form_starts_at'
+                            value="<?= htmlspecialchars($form_starts_at_value, ENT_QUOTES, 'UTF-8') ?>" />
+                        <div class="form-text">When members may open the Sherullah form (IST). Leave blank to use the fallback in jamaat/config/config.php.</div>
+                    </div>
+                </div>
+                <div class="mb-3 row">
                     <label for="full_niyaz" class="col-4 form-label">Full Niyaz Hub</label>
                     <div class="col-8">
                         <input type='text' pattern="^[0-9]{1,8}$" class='form-control' name='full_niyaz' value="<?=$hijri_data->full_niyaz??''?>" required />
@@ -182,6 +197,7 @@ function __display_hijri_list($data)
         '__show_row_sequence' => 'S/no',
         'year' => 'Hijri Year',
         'start_eng_date' => 'Start Date (English)',
+        '__show_form_starts_at' => 'Form Opens At (IST)',
         '__show_link2markaz_list' => 'Action'
     ]);
     // util_show_data_table($records, [
@@ -191,6 +207,13 @@ function __display_hijri_list($data)
     //     'roles' => 'Roles',
     //     '__show_link2markaz_list' => 'Action'
     // ]);
+}
+
+function __show_form_starts_at($row, $index)
+{
+    $value = trim((string) ($row->form_starts_at ?? ''));
+
+    return $value !== '' ? htmlspecialchars($value, ENT_QUOTES, 'UTF-8') . ' IST' : '';
 }
 
 function __show_link2markaz_list($row, $index)
@@ -220,6 +243,17 @@ function _handle_add_year_data()
     $parking = $_POST['parking'];
     $pirsa = $_POST['pirsa'];
 
+    // datetime-local submits IST wall-clock time; store as 'Y-m-d H:i:s' IST.
+    $form_starts_at = trim((string) ($_POST['form_starts_at'] ?? ''));
+    if ($form_starts_at !== '') {
+        $dt = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $form_starts_at, new DateTimeZone('Asia/Kolkata'));
+        $errors = DateTimeImmutable::getLastErrors();
+        if ($dt === false || (is_array($errors) && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
+            do_redirect_with_message('/years', 'Invalid "Form Opens At" date and time.');
+        }
+        $form_starts_at = $dt->format('Y-m-d H:i:s');
+    }
+
     $msg = 'Year data added successfully!';
     $result = add_markaz_hub_data(
         $year,
@@ -237,7 +271,8 @@ function _handle_add_year_data()
         $khajoor,
         $chair,
         $parking,
-        $pirsa
+        $pirsa,
+        $form_starts_at
     );
     if (!is_null($result)) {
         $msg = 'Failed with error: ' . $result;

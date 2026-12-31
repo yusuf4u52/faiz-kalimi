@@ -2,6 +2,7 @@
 
 $en_sabeel = getAppData('arg1');
 $sabeel = do_decrypt($en_sabeel);
+shehrullah_assert_sabeel_allowed(trim((string) $sabeel));
 
 $sabeel_data = get_thaalilist_data($sabeel);
 if (is_null($sabeel_data)) {
@@ -77,7 +78,7 @@ function content_display()
     $last_year_takhmeen = getAppData('last_year_takhmeen');
     $hof_id = getAppData('hof_id');
 
-    // Always get the HOF's actual name from its_data based on hof_id
+    // Always get the HOF's actual name from jamaat_members based on hof_id
     $hof_data = get_hof_data($hof_id);
     $name = $hof_data->full_name;
     
@@ -226,15 +227,9 @@ function content_display()
                     $mohalla = substr($attendees->mohallah ?? "Other", 0, 1);
                     // return "$gender/$age";
 
-                    $photo_pending = '';
-                    if( $attendees->photo_pending == 'Y' ) {
-                        $photo_pending = 'PP -';
-                    }
-                
-                    
                     echo "<tr>
                         <td style='font-size: 12px'>$index</td>
-                        <td style='font-size: 12px'>$photo_pending $its - $name</td>
+                        <td style='font-size: 12px'>$its - $name</td>
                         <td style='font-size: 12px'>$gender/$age</td>
                         <td style='font-size: 12px'>$chair_preference</td>
                         <td style='font-size: 12px'><b>$mohalla</b></td>                        

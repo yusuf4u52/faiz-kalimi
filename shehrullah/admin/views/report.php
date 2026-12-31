@@ -36,16 +36,13 @@ function vjb_registration() {
     $slot_id = getAppData('arg2');
 
     $query = 'SELECT 
-    l.Thali as sabeel, 
-    l.ITS_No as ITS_ID, l.NAME as Full_Name, i.its_id as its,s.title
+    m.sabeel_no as sabeel,
+    m.its_no as ITS_ID, m.full_name as Full_Name, m.its_no as its, s.title
     FROM kl_shehrullah_vjb_allocation a 
     JOIN kl_shehrullah_vjb_slots s ON s.id = a.slot_id
-    LEFT JOIN its_data  i ON i.its_id = a.hof_id
-    LEFT JOIN thalilist l ON l.ITS_No = a.hof_id
+    LEFT JOIN jamaat_members m ON m.its_no = a.hof_id
     WHERE a.slot_id = ? and a.hijri_year = ?
     ';
-
-    // //JOIN ITS_RECORD i ON i.ITS_ID  = a.hof_id
 
     $hijri_year = get_current_hijri_year();
 
@@ -71,13 +68,14 @@ function vjb_registration_forms() {
     $prev_year = $hijri_year > 0 ? $hijri_year - 1 : 0;
 
     $query = 'SELECT 
-    l.Thali as sabeel,
-    i.ITS_ID,
-    i.Full_Name,
-    i.Address,
-    i.Mobile,
-    i.Sector as sector,
-    i.Sub_Sector as sub_sector,
+    m.sabeel_no as sabeel,
+    m.its_no as ITS_ID,
+    m.full_name as Full_Name,
+    m.address as Address,
+    m.mobile as Mobile,
+    m.whatsapp as WhatsApp_No,
+    m.sector as sector,
+    m.subsector as sub_sector,
 	    s.title as slot_title,
 	    s.date as slot_date,
 	    vprev.vajebaat_prev,
@@ -91,14 +89,13 @@ function vjb_registration_forms() {
 	    fd.hamal_count
 	    FROM kl_shehrullah_vjb_allocation a 
 	    JOIN kl_shehrullah_vjb_slots s ON s.id = a.slot_id
-	    JOIN ITS_RECORD i ON i.ITS_ID  = a.hof_id
-	    JOIN thalilist l ON l.ITS_No = a.hof_id
+	    JOIN jamaat_members m ON m.its_no = a.hof_id
 	    LEFT JOIN kl_shehrullah_vajebaat_prev vprev
 	        ON vprev.hijri_year = ? AND vprev.its_id = a.hof_id
 	    LEFT JOIN kl_shehrullah_vjb_formdata fd
 	        ON fd.hijri_year = a.hijri_year AND fd.hof_id = a.hof_id
 	    WHERE a.slot_id = ? and a.hijri_year = ?
-	    ORDER BY i.ITS_ID
+	    ORDER BY m.its_no
 	    ';
 
     $result = run_statement($query, $prev_year, $slot_id, $hijri_year);
@@ -175,10 +172,9 @@ function vjb_pending_handle_post($action) {
                 continue;
             }
             $res = run_statement(
-                'SELECT i.*, l.Thali as sabeel 
-                 FROM ITS_RECORD i 
-                 LEFT JOIN thalilist l ON l.ITS_No = i.ITS_ID 
-                 WHERE i.ITS_ID = ?',
+                'SELECT m.*, m.sabeel_no as sabeel, m.its_no as ITS_ID, m.full_name as Full_Name,
+                 m.mobile as Mobile, m.whatsapp as WhatsApp_No
+                 FROM jamaat_members m WHERE m.its_no = ?',
                 $its_id
             );
             if (!empty($res->data[0])) {
@@ -286,9 +282,11 @@ function vjb_pending() {
     //     do_redirect_with_message('/home', 'You are not authorized to view this page');
     // }
 
-    $query = 'SELECT * FROM ITS_RECORD
-    WHERE ITS_ID NOT IN (SELECT hof_id FROM kl_shehrullah_vjb_allocation WHERE hijri_year = ?)
-    AND ITS_ID = HOF_ID';
+    $query = 'SELECT its_no as ITS_ID, full_name as Full_Name, mobile as Mobile, whatsapp as WhatsApp_No,
+    sabeel_no as sabeel
+    FROM jamaat_members
+    WHERE its_no NOT IN (SELECT hof_id FROM kl_shehrullah_vjb_allocation WHERE hijri_year = ?)
+    AND member_type = "HOF" AND is_active = 1';
 
     $hijri_year = get_current_hijri_year();
 
@@ -667,11 +665,11 @@ function registered_users() {
 
     $hijri_year = get_current_hijri_year();
     
-    $query = 'SELECT DISTINCT i.its_id, i.full_name, i.age, i.gender, i.misaq, a.chair_preference
-              FROM its_data i
-              INNER JOIN kl_shehrullah_attendees a ON i.its_id = a.its_id
+    $query = 'SELECT DISTINCT i.its_no as its_id, i.full_name, i.age, i.gender, i.misaq, a.chair_preference
+              FROM jamaat_members i
+              INNER JOIN kl_shehrullah_attendees a ON i.its_no = a.its_id
               WHERE a.year = ? AND a.attendance_type = "Y"
-              ORDER BY i.its_id ASC';
+              ORDER BY i.its_no ASC';
 
     $result = run_statement($query, $hijri_year);
     $records = $result->data;

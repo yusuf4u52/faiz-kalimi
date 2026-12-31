@@ -8,6 +8,7 @@ function initial_processing()
     //Extract URI param and find sabeel
     $en_sabeel = getAppData('arg1');
     $sabeel = do_decrypt($en_sabeel);
+    shehrullah_assert_sabeel_allowed(trim((string) $sabeel));
 
     $sabeel_data = get_thaalilist_data($sabeel);
     if (is_null($sabeel_data)) {

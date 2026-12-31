@@ -71,10 +71,11 @@ function sabeel_search() {
     if (is_null($thaali_data)) {
         do_redirect_with_message('/input-sabeel', 'No records found for input ' . $sabeel . '. Enter correct sabeel number or HOF ITS.');
     }
+    $sabeel_id = trim((string) $thaali_data->Thali);
+    shehrullah_assert_sabeel_allowed($sabeel_id);
+
     $hof_id = $thaali_data->ITS_No;
     setAppData('hof_id', $hof_id);
-
-    $sabeel_id = $thaali_data->Thali;
     $sabeel_data = get_sabeel_data($sabeel_id);
     if (is_null($sabeel_data)) {
         do_redirect_with_message('/input-sabeel', 'Please contact Kalimi Jamaat Office, your sabeel number not found for input ' . $sabeel);

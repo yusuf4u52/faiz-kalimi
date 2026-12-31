@@ -33,16 +33,12 @@ ini_set('log_errors', '1');
 require __DIR__ . '/../fmb/vendor/autoload.php';
 require_once __DIR__ . '/../fmb/users/helpers.php';
 
-use JamaatReport\JamaatDataCache;
 use JamaatReport\JamaatOnlineClient;
+use JamaatReport\MemberContacts;
 use JamaatReport\SabeelReportBuilder;
 use JamaatReport\SabeelReportCache;
 use JamaatReport\SabeelReportRenderer;
-
-// refresh_cache.php keeps the shared snapshot warm (see its docblock for the
-// crontab). If it hasn't run in a while, fall back to a full live scrape
-// rather than serving very stale data.
-const CACHE_MAX_AGE_SECONDS = 15 * 60;
+use JamaatReport\ShehrullahAccess;
 
 /**
  * Shared shell for both states of this page (the sign-in screen and the
@@ -160,6 +156,26 @@ h1, h2, h3, h4 { font-family: "Alice", Georgia, "Times New Roman", serif; }
     opacity: .75;
 }
 
+.btn-jamaat-outline {
+    border-color: var(--jamaat-primary);
+    color: var(--jamaat-primary);
+    font-weight: 600;
+}
+
+.btn-jamaat-outline:hover,
+.btn-jamaat-outline:focus {
+    background: var(--jamaat-primary);
+    border-color: var(--jamaat-primary);
+    color: #fff;
+}
+
+.btn-jamaat-outline:disabled {
+    background: transparent;
+    border-color: var(--jamaat-line);
+    color: var(--jamaat-primary);
+    opacity: .6;
+}
+
 .jamaat-topbar {
     background: linear-gradient(135deg, var(--jamaat-primary-2), var(--jamaat-primary) 55%, var(--jamaat-primary-dark));
     border-bottom: 4px solid var(--jamaat-accent);
@@ -237,8 +253,9 @@ function jamaat_render_footer(): void
 }
 
 /**
- * Build one fully-enriched Sabeel statement (bulk data from the shared
- * snapshot when it is fresh, live per-member Faiz/Hoob lookups always).
+ * Build one fully-enriched Sabeel statement from live JamaatOnline dues and
+ * DB-backed HOF contacts. The `hof` field is stripped from the returned report
+ * so no contact details are persisted in the statement JSON cache.
  *
  * @return array{report: array, fiscalYearLabel: string}
  */
@@ -249,49 +266,44 @@ function build_sabeel_report(array $config, string $sabeelNo): array
     $client = new JamaatOnlineClient($jo['base_url'], $jo['username'], $jo['password']);
     $client->login();
 
-    $cache = new JamaatDataCache(__DIR__ . '/cache/jamaat_snapshot.json');
-    $snapshot = $cache->read();
-    $useCache = $snapshot !== null && $cache->ageSeconds($snapshot) <= CACHE_MAX_AGE_SECONDS;
+    $years = $client->getFiscalYears();
+    $currentYearId = array_key_last($years);
+    $client->selectFiscalYear($currentYearId);
+    $fiscalYearLabel = $years[$currentYearId];
 
-    if ($useCache) {
-        $fiscalYearLabel = $snapshot['fiscalYearLabel'];
-        $client->selectFiscalYear($snapshot['fiscalYearId']);
+    $dueRows = $client->getSabeelDueReport($sabeelNo, '');
+    $currentAcademicYearId = array_key_last($client->getMadresaAcademicYears());
+    $madresaStudentRoster = $client->getMadresaStudentRoster();
+    $madresaFeeRows = $client->getMadresaFeeDueReport($currentAcademicYearId);
 
-        $dueRows = array_values(array_filter(
-            $snapshot['dueRows'],
-            static fn (array $row): bool => $row['sabeelNo'] === $sabeelNo
-        ));
-        $roster = $snapshot['roster'];
-        $madresaStudentRoster = $snapshot['madresaStudentRoster'];
-        $madresaFeeRows = $snapshot['madresaFeeRows'];
-    } else {
-        $years = $client->getFiscalYears();
-        $currentYearId = array_key_last($years);
-        $client->selectFiscalYear($currentYearId);
-        $fiscalYearLabel = $years[$currentYearId];
-
-        $dueRows = $client->getSabeelDueReport($sabeelNo, '');
-        $roster = $client->getSabeelMemberRoster('', $sabeelNo);
-
-        $currentAcademicYearId = array_key_last($client->getMadresaAcademicYears());
-        $madresaStudentRoster = $client->getMadresaStudentRoster();
-        $madresaFeeRows = $client->getMadresaFeeDueReport($currentAcademicYearId);
-    }
-
-    $itsNoToMemberId = [];
-    foreach ($roster as $memberId => $member) {
-        $itsNoToMemberId[$member['itsNo']] = $memberId;
-    }
+    $itsNos = array_values(array_unique(array_map(
+        static fn (array $row): string => (string) ($row['itsNo'] ?? ''),
+        $dueRows
+    )));
+    $hofByIts = MemberContacts::byIts(MemberContacts::connection(), $itsNos);
 
     $builder = new SabeelReportBuilder($client);
-    $reports = $builder->buildFromDueRows($dueRows, $itsNoToMemberId, $madresaFeeRows, $madresaStudentRoster, $fiscalYearLabel);
+    $reports = $builder->buildFromDueRows($dueRows, $hofByIts, $madresaFeeRows, $madresaStudentRoster, $fiscalYearLabel);
     $report = $reports[$sabeelNo] ?? null;
 
     if ($report === null) {
         throw new \RuntimeException("No Sabeel found with number \"$sabeelNo\".");
     }
 
+    // Contacts live only in jamaat_members, never in the statement cache.
+    $report['hof'] = [];
+
     return ['report' => $report, 'fiscalYearLabel' => $fiscalYearLabel];
+}
+
+/** Re-attach the HOF's current contact details from DB before rendering. */
+function attach_hof_contact(?array &$report): void
+{
+    if ($report === null) {
+        return;
+    }
+    $itsNo = (string) ($report['itsNo'] ?? '');
+    $report['hof'] = $itsNo !== '' ? MemberContacts::forIts(MemberContacts::connection(), $itsNo) : [];
 }
 
 $configPath = __DIR__ . '/config/config.php';
@@ -443,6 +455,8 @@ if ($selectedSabeel !== null) {
         $generatedAt = (int) $cached['generatedAt'];
     }
 
+    attach_hof_contact($viewedReport);
+
     if ($viewedReport !== null) {
         $renderer = new SabeelReportRenderer(
             $reportConfig['org_name'] ?? 'Jamaat',
@@ -454,6 +468,22 @@ if ($selectedSabeel !== null) {
         $reportHtml = $renderer->render($viewedReport, $fiscalYearLabel, date('d-M-Y', $generatedAt ?? time()));
     }
 }
+
+// jamaat only checks that all dues are clear and issues a short-lived,
+// session-bound signed pass. Shehrullah itself enforces the scheduled opening
+// time and responds with an error if the form is accessed too early.
+$shehrullahFormUrl = null;
+$shehrullahHoldReason = 'The Sherullah form becomes available once all dues are clear.';
+if ($viewedReport !== null && $selectedSabeel !== null && SabeelReportRenderer::totalDue($viewedReport) <= 0.0) {
+    $pass = ShehrullahAccess::makePass($config, $selectedSabeel, session_id());
+    if ($pass !== null) {
+        $shehrullahFormUrl = '/shehrullah/index.php?t=' . rawurlencode($pass);
+    } else {
+        error_log('[jamaat/index.php] Shehrullah token secret is not configured.');
+        $shehrullahHoldReason = 'The Sherullah form is temporarily unavailable.';
+    }
+}
+
 jamaat_render_head(
     $selectedSabeel !== null ? 'Sabeel ' . $selectedSabeel . ' Statement' : 'Jamaat Sabeel Statement',
     'jamaat-app'
@@ -480,6 +510,12 @@ jamaat_render_head(
 </header>
 
 <main class="jamaat-main container py-4 py-md-5">
+    <?php if (($_GET['shehrullah'] ?? '') === 'blocked'): ?>
+        <div class="alert alert-info" role="alert">
+            <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+            Please open your Sabeel statement here and use the <strong>Fill Sherullah Form</strong> button once all dues are clear. Direct links to the Shehrullah form are not available.
+        </div>
+    <?php endif; ?>
     <?php if ($lookupError !== null): ?>
         <div class="alert alert-danger" role="alert">
             <i class="bi bi-exclamation-octagon me-1" aria-hidden="true"></i><?= e($lookupError) ?>
@@ -547,6 +583,17 @@ jamaat_render_head(
                             <span id="refreshLabel">Refresh</span>
                         </button>
                     </form>
+                    <?php if ($shehrullahFormUrl !== null): ?>
+                        <a class="btn btn-jamaat-outline" href="<?= e($shehrullahFormUrl) ?>">
+                            <i class="bi bi-form-check me-1" aria-hidden="true"></i>Fill Sherullah Form
+                        </a>
+                    <?php else: ?>
+                        <span class="d-inline" title="<?= e($shehrullahHoldReason) ?>">
+                            <button type="button" class="btn btn-jamaat-outline" disabled aria-disabled="true">
+                                <i class="bi bi-form-check me-1" aria-hidden="true"></i>Fill Sherullah Form
+                            </button>
+                        </span>
+                    <?php endif; ?>
                     <?php if ($reportHtml !== null): ?>
                         <button type="button" class="btn btn-outline-secondary" id="printButton">
                             <i class="bi bi-printer me-1" aria-hidden="true"></i>Print
@@ -554,6 +601,9 @@ jamaat_render_head(
                     <?php endif; ?>
                 </div>
                 <p class="small text-body-secondary mt-2 mb-0" id="refreshNote">Refreshing fetches the latest statement and can take a few minutes.</p>
+                <?php if ($shehrullahFormUrl === null): ?>
+                    <p class="small text-body-secondary mt-1 mb-0"><i class="bi bi-lock me-1" aria-hidden="true"></i><?= e($shehrullahHoldReason) ?></p>
+                <?php endif; ?>
             </div>
         </div>
 

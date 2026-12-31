@@ -192,27 +192,11 @@ function content_display()
             <div class="d-flex col-md-4 col-sm-6 col-12">
                 <div class="card mb-4 w-100">
                     <div class="card-body">
-                        <h5 class="card-title">ITS DATA</h5>
-                        <p class="card-text">Synchronize the ITS data</p>
-                        <form action="its_upload" method="post" enctype="multipart/form-data">
-                            <div class="input-group mb-3">
-                                <input type='file' class='form-control file-upload-browse' name='itsdatafile' required />
-                                <button class="btn btn-light" type="submit" id="button-addon2">GO</button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            </div>
-            <div class="d-flex col-md-4 col-sm-6 col-12">
-                <div class="card mb-4 w-100">
-                    <div class="card-body">
-                        <h5 class="card-title">ITS RECORDs</h5>
-                        <p class="card-text">DUMP OF ITS DATA</p>
-                        <form action="full_its_record_upload" method="post" enctype="multipart/form-data">
-                            <div class="input-group mb-3">
-                                <input type='file' class='form-control file-upload-browse' name='itsdatafile' required />
-                                <button class="btn btn-light" type="submit" id="button-addon2">GO</button>
-                            </div>
+                        <h5 class="card-title">Sync Jamaat Members</h5>
+                        <p class="card-text">Fetch JamaatOnline roster and refresh thalilist contacts</p>
+                        <form action="sync_members" method="post">
+                            <input type="hidden" name="action" value="sync">
+                            <button class="btn btn-light" type="submit">Sync Now <i class="bi bi-arrow-clockwise"></i></button>
                         </form>
                     </div>
                 </div>
