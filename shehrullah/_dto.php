@@ -697,7 +697,6 @@ function get_attendees_data_for_nonsab($hof_id, $hijri_year, $attends = false)
     LEFT JOIN  kl_shehrullah_attendees sa ON m.its_no = sa.its_id and sa.year = ?
     WHERE m.hof_its = ?  ';
 
-    $params = [];
     if ($attends) {
         $query .= ' and sa.attendance_type="Y";';
     }
@@ -724,7 +723,6 @@ function get_attendees_data_for($hof_id, $hijri_year, $attends = false)
 	//Removed this condition to avoid Seems other mohalla error.
     //and (m.mohallah = "Kalimi" OR m.shehrullah="Y") 
 
-    $params = [];
     if ($attends) {
         $query .= ' and sa.attendance_type=?;';
         $result = run_statement($query, '', 'Y', 'N', $hijri_year, $hof_id, 'Y');
@@ -1006,10 +1004,6 @@ function getClearanceData($hof_id) {
     $query = 'SELECT * FROM kl_shehrullah_sabeel_clearance WHERE hof_id=? and hijri=?;';
     $result = run_statement($query, $hof_id, $year);
     return $result->success && $result->count > 0 ? $result->data[0] : null;
-}
-
-function add_hof($hof_id) {
-
 }
 
 function add_medical_data($hof_id, $full_name, $age, $height_cm, $weight_kg, $bp_systolic, $bp_diastolic, $random_blood_sugar_mgdl, $pledge_reduce_kg, $pledge_target_date) {

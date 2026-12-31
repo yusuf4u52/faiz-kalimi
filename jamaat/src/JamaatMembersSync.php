@@ -5,19 +5,18 @@ declare(strict_types=1);
 namespace JamaatReport;
 
 /**
- * Populates `jamaat_members` from JamaatOnline (full HOF + FM roster, Sabeel
- * dues, and per-member Mumineen details) and overlays effective contact details
- * from thalilist onto HOF rows only.
+ * Populates `jamaat_members` from JamaatOnline's full Mumineen master grid
+ * (ALL HOF + FM, ~2,700 members), Sabeel dues, and overlaid effective contact
+ * details from thalilist onto HOF rows only.
  *
  * Manual/admin-triggered: never runs on a cron and never writes JSON snapshots.
  * Rows with origin='local' (admin-created non-JamaatOnline records) are never
- * updated or deactivated here.
+ * updated or deleted here.
  */
 final class JamaatMembersSync
 {
     private const LOCK_NAME = 'jamaat_members_sync';
     private const UPSERT_BATCH = 100;
-    private const DETAIL_BATCH = 20;
 
     /** @var callable|null */
     private $log;
@@ -31,7 +30,7 @@ final class JamaatMembersSync
     }
 
     /**
-     * @return array{roster: int, dueRows: int, details: int, thalilist: int, upserted: int, deactivated: int, contactsOverlaid: int}
+     * @return array{roster: int, dueRows: int, upserted: int, deleted: int, contactsOverlaid: int}
      */
     public function sync(): array
     {
@@ -43,148 +42,87 @@ final class JamaatMembersSync
 
         try {
             $this->client->login();
+            $years = $this->client->getFiscalYears();
+            $this->client->selectFiscalYear(array_key_last($years));
 
-            $roster = $this->client->getSabeelMemberRoster('', '');
+            // Full master grid (HOF + FM), unlike getSabeelMemberRoster() which
+            // only lists Sabeel-linked accounts (~1,200).
+            $all = $this->client->getMumineenFullList('All');
+            if ($all === []) {
+                throw new \RuntimeException('JamaatOnline returned an empty Mumineen list; aborting sync.');
+            }
+            $this->emit('Fetched full Mumineen roster: ' . count($all) . ' members');
+
+            // The grid has no Gender column, so derive it from two filtered POSTs.
+            $genderByIts = [];
+            foreach ($this->client->getMumineenFullList('M') as $m) {
+                $genderByIts[$m['itsNo']] = 'Male';
+            }
+            foreach ($this->client->getMumineenFullList('F') as $m) {
+                $genderByIts[$m['itsNo']] = 'Female';
+            }
+            $this->emit('Derived gender for ' . count($genderByIts) . ' members');
+
             $dueRows = $this->client->getSabeelDueReport('', '');
-            if ($roster === []) {
-                throw new \RuntimeException('JamaatOnline returned an empty member roster; aborting sync.');
-            }
-
-            // getSabeelMemberRoster() dedupes by MemberID, but the same ITS can
-            // appear under more than one ID; keep one MemberID per ITS.
-            $idsByIts = [];
-            $nameByIts = [];
-            foreach ($roster as $memberId => $member) {
-                $its = trim((string) ($member['itsNo'] ?? ''));
-                if ($its === '' || isset($idsByIts[$its])) {
-                    continue;
-                }
-                $idsByIts[$its] = (int) $memberId;
-                $nameByIts[$its] = trim((string) ($member['fullName'] ?? ''));
-            }
-
             $sabeelByIts = [];
             foreach ($dueRows as $row) {
                 $its = trim((string) ($row['itsNo'] ?? ''));
                 $sabeel = trim((string) ($row['sabeelNo'] ?? ''));
-                if ($its === '' || $sabeel === '') {
+                if ($its === '' || $sabeel === '' || isset($sabeelByIts[$its])) {
                     continue;
                 }
-                if (!isset($sabeelByIts[$its])) {
-                    $sabeelByIts[$its] = [
-                        'sabeelNo' => $sabeel,
-                        'mohallaName' => trim((string) ($row['mohallaName'] ?? '')),
-                    ];
-                }
-            }
-
-            // Per-member details for every ITS (HOF and FM), fetched in chunks
-            // so each curlMany() batch stays bounded.
-            $detailsByIts = [];
-            $itsByMemberId = array_flip($idsByIts);
-            $allIds = array_values($idsByIts);
-            $failedIts = [];
-            foreach (array_chunk($allIds, self::DETAIL_BATCH) as $chunk) {
-                $details = null;
-                for ($attempt = 1; $attempt <= 2; $attempt++) {
-                    try {
-                        $details = $this->client->getMumineenDetails($chunk);
-                        break;
-                    } catch (\Throwable $e) {
-                        if ($attempt === 2) {
-                            $this->emit('Detail batch failed, preserving existing rows: ' . $e->getMessage());
-                        } else {
-                            sleep(2);
-                        }
-                    }
-                }
-                if ($details === null) {
-                    foreach ($chunk as $memberId) {
-                        $its = $itsByMemberId[(int) $memberId] ?? null;
-                        if ($its !== null) {
-                            $failedIts[$its] = true;
-                        }
-                    }
-                    continue;
-                }
-                foreach ($details as $memberId => $detail) {
-                    $its = $itsByMemberId[(int) $memberId] ?? null;
-                    if ($its !== null) {
-                        $detailsByIts[$its] = $detail;
-                    }
-                }
-                $this->emit('Fetched details for ' . count($detailsByIts) . ' / ' . count($idsByIts) . ' members');
-            }
-            if (count($failedIts) > (int) (count($idsByIts) * 0.1)) {
-                throw new \RuntimeException('Too many detail batches failed; aborting sync to protect existing contacts.');
-            }
-
-            // Preserve household links and HOF flags already known to the DB
-            // (JamaatOnline details do not expose a HOF ITS field).
-            $existingHouseholds = [];
-            foreach ($this->db->query('SELECT `its_no`, `hof_its`, `member_type` FROM `jamaat_members`')
-                ->fetchAll(\PDO::FETCH_ASSOC) as $row
-            ) {
-                $existingHouseholds[(string) $row['its_no']] = $row;
+                $sabeelByIts[$its] = [
+                    'sabeelNo' => $sabeel,
+                    'mohallaName' => trim((string) ($row['mohallaName'] ?? '')),
+                ];
             }
 
             $summary = [
-                'roster' => count($idsByIts),
+                'roster' => count($all),
                 'dueRows' => count($dueRows),
-                'details' => count($detailsByIts),
-                'skippedDetails' => count($failedIts),
                 'upserted' => 0,
-                'deactivated' => 0,
+                'deleted' => 0,
                 'contactsOverlaid' => 0,
             ];
 
             $this->db->beginTransaction();
 
             $this->createStagingTable();
-            $this->fillStagingTable(array_keys($idsByIts));
+            $this->fillStagingTable(array_column($all, 'itsNo'));
 
-            $rows = [];
-            foreach ($idsByIts as $its => $memberId) {
-                if (isset($failedIts[$its])) {
-                    continue;
-                }
-                $detail = $detailsByIts[$its] ?? [];
+            $batch = [];
+            foreach ($all as $member) {
+                $its = $member['itsNo'];
                 $sabeel = $sabeelByIts[$its] ?? null;
-                $existing = $existingHouseholds[$its] ?? null;
-                $hofIts = $this->pick($detail, ['hofits', 'hofitsno', 'hofitsnumber', 'headoffamilyits', 'hofid']);
-                if ($hofIts === '' && $existing !== null) {
-                    $hofIts = trim((string) $existing['hof_its']);
-                }
-                $isHof = $sabeel !== null
-                    || $hofIts === $its
-                    || ($existing !== null && $existing['member_type'] === 'HOF');
+                $isHof = $member['memberType'] === 'HOF' || $sabeel !== null;
 
-                $fullName = $this->pick($detail, ['fullname', 'name']);
-                if ($fullName === '') {
-                    $fullName = $nameByIts[$its];
-                }
-
-                $rows[] = [
+                $row = [
                     'its_no' => $its,
-                    'hof_its' => $isHof ? $its : $hofIts,
+                    'hof_its' => $isHof ? $its : $member['hofIts'],
                     'member_type' => $isHof ? 'HOF' : 'FM',
-                    'full_name' => $fullName,
-                    'gender' => $this->nullable($this->pick($detail, ['gender', 'sex'])),
-                    'date_of_birth' => $this->nullable($this->pick($detail, ['dateofbirth', 'dob', 'birthdate'])),
-                    'age' => $this->nullableInt($this->pick($detail, ['age'])),
-                    'mohalla_name' => $sabeel['mohallaName'] ?? '',
+                    'full_name' => $member['fullName'],
+                    'gender' => $genderByIts[$its] ?? null,
+                    'age' => $member['age'],
+                    'mohalla_name' => ($sabeel['mohallaName'] ?? '') !== '' ? $sabeel['mohallaName'] : $member['mohallaName'],
                     'sabeel_no' => $sabeel['sabeelNo'] ?? '',
-                    'email' => $this->pick($detail, ['email', 'emailid', 'emailaddress']),
-                    'mobile' => $this->pick($detail, ['mobile', 'mobileno', 'mobilephone', 'phone', 'contactno', 'contact']),
-                    'address' => $this->pick($detail, ['address', 'fulladdress', 'residentialaddress', 'presentaddress']),
+                    'is_active' => $member['isActive'] ? 1 : 0,
                 ];
-            }
+                // Blank values in the grid must not erase existing contacts.
+                $row['mobile'] = $member['mobile'];
+                $row['address'] = $member['address'];
 
-            foreach (array_chunk($rows, self::UPSERT_BATCH) as $batch) {
+                $batch[] = $row;
+                if (count($batch) >= self::UPSERT_BATCH) {
+                    $summary['upserted'] += $this->upsertBatch($batch);
+                    $batch = [];
+                }
+            }
+            if ($batch !== []) {
                 $summary['upserted'] += $this->upsertBatch($batch);
             }
 
-            $summary['deactivated'] = $this->deactivateMissing();
+            // Delete jamaat-owned rows that are no longer in the master roster.
+            $summary['deleted'] = $this->deleteMissing();
             $summary['contactsOverlaid'] = $this->overlayThalilistContacts();
 
             $this->db->commit();
@@ -230,12 +168,16 @@ final class JamaatMembersSync
         // origin='local' rows are admin-owned: keep their local identity fields.
         $updates = [];
         foreach ($columns as $c) {
-            if ($c === 'its_no') {
+            if ($c === 'its_no' || $c === 'is_active') {
                 continue;
             }
-            $updates[] = "`{$c}` = IF(`origin` = 'local', `{$c}`, VALUES(`{$c}`))";
+            $value = "VALUES(`{$c}`)";
+            if ($c === 'mobile' || $c === 'address') {
+                $value = "IF({$value} = '', `{$c}`, {$value})";
+            }
+            $updates[] = "`{$c}` = IF(`origin` = 'local', `{$c}`, {$value})";
         }
-        $updates[] = "`is_active` = IF(`origin` = 'local', `is_active`, 1)";
+        $updates[] = "`is_active` = IF(`origin` = 'local', `is_active`, VALUES(`is_active`))";
 
         $sql = 'INSERT INTO `jamaat_members` (' . implode(',', $quoted) . ') VALUES ' . $values
             . ' ON DUPLICATE KEY UPDATE ' . implode(', ', $updates);
@@ -250,17 +192,15 @@ final class JamaatMembersSync
         $stmt = $this->db->prepare($sql);
         $stmt->execute($params);
 
-        // ON DUPLICATE KEY UPDATE counts an update as 2 affected rows;
-        // report a conservative count of processed ITS numbers.
         return count($batch);
     }
 
-    private function deactivateMissing(): int
+    private function deleteMissing(): int
     {
         return $this->db->exec(
-            'UPDATE `jamaat_members` `m` LEFT JOIN `tmp_jamaat_members_sync` `s` '
+            'DELETE `m` FROM `jamaat_members` `m` LEFT JOIN `tmp_jamaat_members_sync` `s` '
             . 'ON `m`.`its_no` = `s`.`its_no` '
-            . "SET `m`.`is_active` = 0 WHERE `m`.`origin` = 'jamaat' AND `s`.`its_no` IS NULL"
+            . "WHERE `m`.`origin` = 'jamaat' AND `s`.`its_no` IS NULL"
         );
     }
 
@@ -309,29 +249,6 @@ final class JamaatMembersSync
         } catch (\Throwable $e) {
             // Lock also releases when the connection closes.
         }
-    }
-
-    /** @param array<string, string> $detail */
-    private function pick(array $detail, array $candidates): string
-    {
-        foreach ($candidates as $key) {
-            $value = trim((string) ($detail[$key] ?? ''));
-            if ($value !== '') {
-                return $value;
-            }
-        }
-
-        return '';
-    }
-
-    private function nullable(string $value): ?string
-    {
-        return $value === '' ? null : $value;
-    }
-
-    private function nullableInt(string $value): ?int
-    {
-        return preg_match('/^\d+$/', $value) ? (int) $value : null;
     }
 
     private function emit(string $message): void

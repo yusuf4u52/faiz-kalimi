@@ -13,15 +13,13 @@ namespace JamaatReport;
  */
 class JamaatOnlineClient
 {
-    // The jamaat-wide Sabeel due report is a multi-megabyte ASP.NET page
-    // (~2.7MB and growing) and routinely takes longer than 30s to stream from
-    // the jamaat's shared host. A per-request cap that low made the full
-    // report scrape fail with "Operation timed out ... bytes received"
-    // before the body finished, which broke both the cache refresh and the
-    // emailed statements. Keep this comfortably above the observed transfer
-    // time; callers that need a tighter overall bound set their own
+    // Multi-megabyte ASP.NET pages from the jamaat's shared host can take
+    // minutes to stream: the Sabeel due report is ~2.7MB, and the full
+    // MumineenList.aspx grid (all HOF + FM, ddlpage=0) is ~9-10MB and has
+    // been observed to need 3-6 minutes. Keep this above the observed
+    // transfer time; callers that need a tighter overall bound set their own
     // set_time_limit().
-    private const HTTP_TIMEOUT_SECONDS = 180;
+    private const HTTP_TIMEOUT_SECONDS = 600;
 
     // The jamaat host intermittently stops accepting connections for minutes
     // at a time (observed: an 8-minute connect hang on the Faiz report, then
@@ -283,6 +281,74 @@ class JamaatOnlineClient
         }
 
         return $roster;
+    }
+
+    /**
+     * Full jamaat-wide Mumineen master grid from /Jamaat/MumineenList.aspx
+     * (ALL HOF + FM, ~2,700 rows). Unlike getSabeelMemberRoster(), which only
+     * lists Sabeel-linked accounts (~1,200), this is the authoritative list of
+     * every member along with their HOF/FM type, HOF ITS, mobile, address and age.
+     *
+     * Requires selectFiscalYear() first.
+     *
+     * @return array<int, array{itsNo: string, fullName: string, mobile: string, memberType: string, hofIts: string, address: string, age: int|null, mohallaName: string, isActive: bool}>
+     */
+    public function getMumineenFullList(string $gender = 'All'): array
+    {
+        $this->assertLoggedIn();
+
+        $get = $this->get('/Jamaat/MumineenList.aspx');
+        if ($get['status'] !== 200) {
+            throw new \RuntimeException("MumineenList.aspx GET failed with HTTP {$get['status']}");
+        }
+
+        $fields = HtmlForm::extractFields($get['body']);
+        $prefix = 'ctl00$ctl00$JamaatContent$MainContent$';
+        $fields[$prefix . 'DropDownListHOF'] = 'All';
+        $fields[$prefix . 'DropDownListGender'] = $gender;
+        $fields[$prefix . 'ddlmohalla'] = 'Select Mohalla';
+        $fields[$prefix . 'ddlpage'] = '0'; // All
+        foreach (['TextBoxFirstName', 'TextBoxLastName', 'TextBoxITSNo', 'TextBoxMemberID', 'txtemail', 'txtmobile'] as $name) {
+            $fields[$prefix . $name] = '';
+        }
+        $fields[$prefix . 'ButtonSearch'] = 'Search';
+
+        $post = $this->postForm('/Jamaat/MumineenList.aspx', $fields);
+        if ($post['status'] !== 200) {
+            throw new \RuntimeException("MumineenList.aspx search failed with HTTP {$post['status']}");
+        }
+
+        $start = strpos($post['body'], '<table');
+        $end = $start !== false ? strpos($post['body'], '</table>', $start) : false;
+        if ($start === false || $end === false) {
+            throw new \RuntimeException('MumineenList.aspx response did not contain a results table.');
+        }
+
+        preg_match_all('/<tr[^>]*>(.*?)<\/tr>/si', substr($post['body'], $start, $end - $start), $rows);
+        $members = [];
+        foreach (array_slice($rows[1], 1) as $rowHtml) {
+            preg_match_all('/<td[^>]*>(.*?)<\/td>/si', $rowHtml, $cells);
+            $c = array_map(
+                static fn (string $x): string => trim(html_entity_decode(strip_tags($x), ENT_QUOTES)),
+                $cells[1]
+            );
+            if (count($c) < 11 || $c[3] === '' || isset($members[$c[3]])) {
+                continue;
+            }
+            $members[$c[3]] = [
+                'itsNo' => $c[3],
+                'fullName' => $c[4],
+                'mobile' => $c[5],
+                'memberType' => strtoupper($c[6]) === 'HOF' ? 'HOF' : 'FM',
+                'hofIts' => $c[7],
+                'address' => $c[8],
+                'age' => preg_match('/^\d+$/', $c[9]) ? (int) $c[9] : null,
+                'mohallaName' => $c[10],
+                'isActive' => strpos($cells[1][11] ?? '', 'active.png') !== false,
+            ];
+        }
+
+        return array_values($members);
     }
 
     /**

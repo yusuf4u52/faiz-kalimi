@@ -16,8 +16,6 @@ set_time_limit(0);
 require __DIR__ . '/../../fmb/vendor/autoload.php';
 require_once __DIR__ . '/../../fmb/users/connection.php';
 
-use JamaatReport\JamaatOnlineClient;
-
 $db = new \PDO(
     'mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4',
     DB_USER,
@@ -102,32 +100,6 @@ if ($db->query("SHOW TABLES LIKE 'its_data'")->fetchColumn() !== false) {
         . "`m`.`hof_its` = IF(`m`.`hof_its` = '', `d`.`hof_id`, `m`.`hof_its`)"
     );
     echo "Seeded ITS-only attributes on $n rows from its_data\n";
-}
-
-// Safety net: legacy ITS-only rows that JamaatOnline does not know about must
-// not be deactivated by the sync. Mark them origin='local'.
-try {
-    $config = require __DIR__ . '/../config/config.php';
-    $jo = $config['jamaatonline'];
-    $client = new JamaatOnlineClient($jo['base_url'], $jo['username'], $jo['password']);
-    $client->login();
-    $roster = $client->getSabeelMemberRoster('', '');
-    $rosterIts = [];
-    foreach ($roster as $member) {
-        $its = trim((string) ($member['itsNo'] ?? ''));
-        if ($its !== '') {
-            $rosterIts[] = $db->quote($its);
-        }
-    }
-    if ($rosterIts !== []) {
-        $n = $db->exec(
-            "UPDATE `jamaat_members` SET `origin` = 'local' "
-            . "WHERE `origin` = 'jamaat' AND `its_no` NOT IN (" . implode(',', $rosterIts) . ')'
-        );
-        echo "Marked $n legacy non-JamaatOnline rows as origin='local'\n";
-    }
-} catch (\Throwable $e) {
-    echo "WARNING: could not classify legacy rows (offline?): " . $e->getMessage() . "\n";
 }
 
 echo "Schema upgrade complete.\n";

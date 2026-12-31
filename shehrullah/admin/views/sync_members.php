@@ -59,10 +59,10 @@ function content_display()
                     <div class="alert alert-success mt-3 mb-0">
                         Sync complete:
                         <?= (int) $summary['roster'] ?> roster members,
-                        <?= (int) $summary['details'] ?> profiles (<?= (int) ($summary['skippedDetails'] ?? 0) ?> skipped),
+                        <?= (int) $summary['dueRows'] ?> due lines,
                         <?= (int) $summary['upserted'] ?> upserted,
                         <?= (int) $summary['contactsOverlaid'] ?> HOF contact overlays,
-                        <?= (int) $summary['deactivated'] ?> deactivated.
+                        <?= (int) $summary['deleted'] ?> deleted.
                     </div>
                 <?php endif; ?>
                 <p class="mt-3 mb-0"><a href="<?= htmlspecialchars((string) $url, ENT_QUOTES, 'UTF-8') ?>/home">Back to Home</a></p>
