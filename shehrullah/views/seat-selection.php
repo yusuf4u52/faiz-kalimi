@@ -12,11 +12,7 @@ function initial_processing()
     $hof_id = do_decrypt($en_sabeel);
 
     // Search only by HOF ID (ITS_No)
-    $query = 'SELECT Thali, NAME, CONTACT, sabeelType, ITS_No, 
-    Email_ID,wingflat,society,Full_Address,WhatsApp, sector
-    FROM thalilist WHERE ITS_No=?;';
-    $result = run_statement($query, $hof_id);
-    $sabeel_data = ($result->success && $result->count > 0) ? $result->data[0] : null;
+    $sabeel_data = get_thaalilist_data($hof_id);
     
     if (is_null($sabeel_data)) {
         do_redirect_with_message('/input-seat-selection', 'No records found for HOF ID ' . $hof_id . '. Enter correct HOF ID.');

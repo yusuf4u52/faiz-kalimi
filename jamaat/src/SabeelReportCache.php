@@ -11,7 +11,8 @@ namespace JamaatReport;
  * reading back an already-built report, so jamaat/index.php serves the cached
  * copy when it exists and only rebuilds on a cache miss, a new day, or an
  * explicit refresh. A statement is only valid for the calendar day it was
- * generated on, since dues change from day to day.
+ * generated on, since dues change from day to day. Contact details (`hof`) are
+ * excluded from the cached JSON and loaded from jamaat_members at render time.
  */
 final class SabeelReportCache
 {

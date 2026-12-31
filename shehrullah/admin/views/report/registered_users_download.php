@@ -11,11 +11,11 @@ header('Content-Disposition: attachment; filename="registered_users_' . date('Y-
 
 $hijri_year = get_current_hijri_year();
 
-$query = 'SELECT DISTINCT i.its_id, i.full_name, i.age, i.gender, i.misaq
-          FROM its_data i
-          INNER JOIN kl_shehrullah_attendees a ON i.its_id = a.its_id
+$query = 'SELECT DISTINCT i.its_no as its_id, i.full_name, i.age, i.gender, i.misaq
+          FROM jamaat_members i
+          INNER JOIN kl_shehrullah_attendees a ON i.its_no = a.its_id
           WHERE a.year = ? AND a.attendance_type = "Y"
-          ORDER BY i.its_id ASC';
+          ORDER BY i.its_no ASC';
 
 $result = run_statement($query, $hijri_year);
 $report_data = $result->data;

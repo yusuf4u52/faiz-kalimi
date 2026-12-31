@@ -31,7 +31,7 @@ final class SabeelReportBuilder
 
     /**
      * @param array<int, array{itsNo: string, fullName: string, mohallaName: string, sabeelType: string, grade: string, sabeelAmount: float, sabeelNo: string, mobile: string, paidTill: string, outstanding: float}> $dueRows
-     * @param array<string, int> $itsNoToMemberId Full-roster ITS-No -> Member-ID map, see JamaatOnlineClient::getSabeelMemberRoster().
+     * @param array<string, array<string, string>> $hofByIts HOF contacts keyed by ITS number, loaded from jamaat_members.
      * @param array<int, array{studentItsNo: string, studentName: string, standard: string, totalDue: float}> $madresaFeeRows See JamaatOnlineClient::getMadresaFeeDueReport().
      * @param array<string, array{studentName: string, standard: string, hofItsNo: string, hofName: string, contact: string}> $madresaStudentRoster See JamaatOnlineClient::getMadresaStudentRoster() — links a fee row's student ITS to their family's HOF ITS.
      * @param string $fiscalYearLabel e.g. '01 Apr 2026 To 31 Mar 2027' (see JamaatOnlineClient::getFiscalYears()) — used to project House Sabeel's outstanding through fiscal year-end.
@@ -54,7 +54,7 @@ final class SabeelReportBuilder
      */
     public function buildFromDueRows(
         array $dueRows,
-        array $itsNoToMemberId,
+        array $hofByIts = [],
         array $madresaFeeRows = [],
         array $madresaStudentRoster = [],
         string $fiscalYearLabel = ''
@@ -108,20 +108,9 @@ final class SabeelReportBuilder
             $madresaByHofIts[$hofItsNo][] = $feeRow;
         }
 
-        // HOF contact details for every report, in one parallel batch.
-        $memberIdBySabeelNo = [];
-        foreach ($bySabeelNo as $sabeelNo => $report) {
-            $memberIdBySabeelNo[$sabeelNo] = $itsNoToMemberId[$report['itsNo']] ?? null;
-        }
-        $memberIds = array_values(array_unique(array_filter(
-            $memberIdBySabeelNo,
-            static fn ($memberId): bool => $memberId !== null
-        )));
-        $hofByMemberId = $memberIds !== [] ? $this->client->getMumineenDetails($memberIds) : [];
-
-        foreach ($bySabeelNo as $sabeelNo => &$report) {
-            $memberId = $memberIdBySabeelNo[$sabeelNo];
-            $report['hof'] = $memberId !== null ? ($hofByMemberId[$memberId] ?? []) : [];
+        // HOF contact details come from jamaat_members (single source of truth).
+        foreach ($bySabeelNo as &$report) {
+            $report['hof'] = $hofByIts[$report['itsNo']] ?? [];
         }
         unset($report);
 

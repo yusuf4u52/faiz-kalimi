@@ -19,24 +19,21 @@ declare(strict_types=1);
 //   --only-sabeel-no   Process only the given Sabeel number(s); comma-separated.
 //   --only-its-no      Process only the member(s) with the given ITS number(s);
 //                      comma-separated.
-//   --live             Ignore the cached snapshot and scrape everything fresh.
+//   --live             Accepted for backwards compatibility (dues are always
+//                      scraped live now; HOF contacts come from jamaat_members).
 
 // Long-running cron job: per-request cURL timeouts (and retries) already bound
 // each JamaatOnline call, so don't let PHP's own execution limit kill the run.
 set_time_limit(0);
 
 require __DIR__ . '/../../fmb/vendor/autoload.php';
+require_once __DIR__ . '/../../fmb/users/connection.php';
 
-use JamaatReport\JamaatDataCache;
 use JamaatReport\JamaatOnlineClient;
+use JamaatReport\MemberContacts;
 use JamaatReport\SabeelReportBuilder;
 use JamaatReport\SabeelReportMailer;
 use JamaatReport\SabeelReportRenderer;
-
-// Same freshness bound as index.php: refresh_cache.php keeps the snapshot
-// warm, so a statement run can reuse it instead of re-downloading the whole
-// jamaat-wide due report / roster / Madresa data every time.
-const SNAPSHOT_MAX_AGE_SECONDS = 15 * 60;
 
 $config = require __DIR__ . '/../config/config.php';
 $jo = $config['jamaatonline'];
@@ -64,22 +61,39 @@ $parseFilterValues = static function ($value): array {
 };
 $onlySabeelNos = $parseFilterValues($options['only-sabeel-no'] ?? '');
 $onlyItsNos = $parseFilterValues($options['only-its-no'] ?? '');
-$forceLive = array_key_exists('live', $options);
 
 $client = new JamaatOnlineClient($jo['base_url'], $jo['username'], $jo['password']);
 $client->login();
 
-$cache = new JamaatDataCache(__DIR__ . '/../cache/jamaat_snapshot.json');
-$snapshot = $forceLive ? null : $cache->read();
-if ($snapshot !== null && $cache->ageSeconds($snapshot) > SNAPSHOT_MAX_AGE_SECONDS) {
-    $snapshot = null;
-}
+$years = $client->getFiscalYears();
+$currentYearId = array_key_last($years);
+$client->selectFiscalYear($currentYearId);
+$fiscalYearLabel = $years[$currentYearId];
+echo "Logged in. Fiscal year: $fiscalYearLabel\n";
 
-if ($snapshot !== null) {
-    $fiscalYearLabel = $snapshot['fiscalYearLabel'];
-    $client->selectFiscalYear($snapshot['fiscalYearId']);
-
-    $dueRows = $snapshot['dueRows'];
+// A filter narrows the due-report scrape server-side (much cheaper than
+// fetching ~1180 jamaat-wide lines when testing against one Sabeel).
+if (count($onlySabeelNos) <= 1 && count($onlyItsNos) <= 1) {
+    $dueRows = $client->getSabeelDueReport($onlySabeelNos[0] ?? '', $onlyItsNos[0] ?? '');
+} else {
+    $dueRows = [];
+    $seenRows = [];
+    $queries = [];
+    foreach ($onlyItsNos as $its) {
+        $queries[] = ['', $its];
+    }
+    foreach ($onlySabeelNos as $sabeelNo) {
+        $queries[] = [$sabeelNo, ''];
+    }
+    foreach ($queries as [$sabeelNo, $its]) {
+        foreach ($client->getSabeelDueReport($sabeelNo, $its) as $row) {
+            $key = serialize($row);
+            if (!isset($seenRows[$key])) {
+                $seenRows[$key] = true;
+                $dueRows[] = $row;
+            }
+        }
+    }
     if ($onlySabeelNos !== []) {
         $dueRows = array_values(array_filter(
             $dueRows,
@@ -92,104 +106,17 @@ if ($snapshot !== null) {
             static fn (array $r): bool => in_array($r['itsNo'], $onlyItsNos, true)
         ));
     }
-
-    // Only the roster entries these due lines can reference are needed.
-    $wantedIts = [];
-    foreach ($dueRows as $r) {
-        $wantedIts[$r['itsNo']] = true;
-    }
-    $roster = array_filter(
-        $snapshot['roster'],
-        static fn (array $m): bool => isset($wantedIts[$m['itsNo']])
-    );
-
-    $madresaStudentRoster = $snapshot['madresaStudentRoster'];
-    $madresaFeeRows = $snapshot['madresaFeeRows'];
-
-    echo "Using cached snapshot ({$cache->ageSeconds($snapshot)}s old). Fiscal year: $fiscalYearLabel\n";
-    echo 'Due report lines: ' . count($dueRows) . ', roster size: ' . count($roster) . "\n\n";
-} else {
-    $years = $client->getFiscalYears();
-    $currentYearId = array_key_last($years);
-    $client->selectFiscalYear($currentYearId);
-    $fiscalYearLabel = $years[$currentYearId];
-    echo "Logged in. Fiscal year: $fiscalYearLabel\n";
-
-    // A filter narrows both the due-report scrape and the roster search server-side
-    // (much cheaper than fetching the whole jamaat's ~1200 members / ~1180 Sabeel
-    // lines just to throw most of it away when testing against one Sabeel). The
-    // site accepts one value per search, so a multi-value run fetches the
-    // jamaat-wide report/roster once and filters it locally instead.
-    if (count($onlySabeelNos) <= 1 && count($onlyItsNos) <= 1) {
-        $dueRows = $client->getSabeelDueReport($onlySabeelNos[0] ?? '', $onlyItsNos[0] ?? '');
-        $roster = $client->getSabeelMemberRoster($onlyItsNos[0] ?? '', $onlySabeelNos[0] ?? '');
-    } else {
-        // The site accepts one value per search, so query each requested value
-        // separately and merge (deduping rows the server repeats across
-        // queries) instead of pulling the whole jamaat-wide report.
-        $dueRows = [];
-        $roster = [];
-        $seenRows = [];
-        $queries = [];
-        foreach ($onlyItsNos as $its) {
-            $queries[] = ['', $its];
-        }
-        foreach ($onlySabeelNos as $sabeelNo) {
-            $queries[] = [$sabeelNo, ''];
-        }
-        foreach ($queries as [$sabeelNo, $its]) {
-            foreach ($client->getSabeelDueReport($sabeelNo, $its) as $row) {
-                $key = serialize($row);
-                if (!isset($seenRows[$key])) {
-                    $seenRows[$key] = true;
-                    $dueRows[] = $row;
-                }
-            }
-            foreach ($client->getSabeelMemberRoster($its, $sabeelNo) as $memberId => $member) {
-                $roster[$memberId] = $member;
-            }
-        }
-
-        // A search filtered by ITS also returns that member's other Sabeels
-        // (and vice versa), so re-apply the exact requested values.
-        if ($onlySabeelNos !== []) {
-            $dueRows = array_values(array_filter(
-                $dueRows,
-                static fn (array $r): bool => in_array($r['sabeelNo'], $onlySabeelNos, true)
-            ));
-        }
-        if ($onlyItsNos !== []) {
-            $dueRows = array_values(array_filter(
-                $dueRows,
-                static fn (array $r): bool => in_array($r['itsNo'], $onlyItsNos, true)
-            ));
-        }
-
-        $wantedIts = [];
-        foreach ($dueRows as $r) {
-            $wantedIts[$r['itsNo']] = true;
-        }
-        $roster = array_filter(
-            $roster,
-            static fn (array $m): bool => isset($wantedIts[$m['itsNo']])
-        );
-    }
-    echo 'Due report lines: ' . count($dueRows) . ', roster size: ' . count($roster) . "\n";
-
-    // Madresa has no per-member filter — every run fetches the whole (small, ~60
-    // student) jamaat-wide roster and fee list, and the builder below picks out
-    // just the lines belonging to each Sabeel's HOF.
-    $academicYears = $client->getMadresaAcademicYears();
-    $currentAcademicYearId = array_key_last($academicYears);
-    $madresaStudentRoster = $client->getMadresaStudentRoster();
-    $madresaFeeRows = $client->getMadresaFeeDueReport($currentAcademicYearId);
-    echo "Madresa academic year: {$academicYears[$currentAcademicYearId]}, students: " . count($madresaStudentRoster) . ", fee rows: " . count($madresaFeeRows) . "\n\n";
 }
+echo 'Due report lines: ' . count($dueRows) . "\n";
 
-$itsNoToMemberId = [];
-foreach ($roster as $memberId => $member) {
-    $itsNoToMemberId[$member['itsNo']] = $memberId;
-}
+// Madresa has no per-member filter — every run fetches the whole (small, ~60
+// student) jamaat-wide roster and fee list, and the builder below picks out
+// just the lines belonging to each Sabeel's HOF.
+$academicYears = $client->getMadresaAcademicYears();
+$currentAcademicYearId = array_key_last($academicYears);
+$madresaStudentRoster = $client->getMadresaStudentRoster();
+$madresaFeeRows = $client->getMadresaFeeDueReport($currentAcademicYearId);
+echo "Madresa academic year: {$academicYears[$currentAcademicYearId]}, students: " . count($madresaStudentRoster) . ", fee rows: " . count($madresaFeeRows) . "\n\n";
 
 // --limit is meant for quick tests: keep only the first N Sabeel numbers
 // before building, otherwise the builder still enriches the whole jamaat just
@@ -211,10 +138,16 @@ if ($limit !== null) {
     ));
 }
 
+$itsNos = array_values(array_unique(array_map(
+    static fn (array $r): string => (string) $r['itsNo'],
+    $dueRows
+)));
+$hofByIts = MemberContacts::byIts(MemberContacts::connection(), $itsNos);
+
 // true: HOFs without an email skip the expensive Faiz/Hoob lookups (they'd be
 // skipped before sending anyway).
 $builder = new SabeelReportBuilder($client, true);
-$reports = $builder->buildFromDueRows($dueRows, $itsNoToMemberId, $madresaFeeRows, $madresaStudentRoster, $fiscalYearLabel);
+$reports = $builder->buildFromDueRows($dueRows, $hofByIts, $madresaFeeRows, $madresaStudentRoster, $fiscalYearLabel);
 
 $renderer = new SabeelReportRenderer(
     $reportConfig['org_name'] ?? 'Jamaat',

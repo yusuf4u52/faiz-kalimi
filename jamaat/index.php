@@ -33,17 +33,12 @@ ini_set('log_errors', '1');
 require __DIR__ . '/../fmb/vendor/autoload.php';
 require_once __DIR__ . '/../fmb/users/helpers.php';
 
-use JamaatReport\JamaatDataCache;
 use JamaatReport\JamaatOnlineClient;
+use JamaatReport\MemberContacts;
 use JamaatReport\SabeelReportBuilder;
 use JamaatReport\SabeelReportCache;
 use JamaatReport\SabeelReportRenderer;
 use JamaatReport\ShehrullahAccess;
-
-// refresh_cache.php keeps the shared snapshot warm (see its docblock for the
-// crontab). If it hasn't run in a while, fall back to a full live scrape
-// rather than serving very stale data.
-const CACHE_MAX_AGE_SECONDS = 15 * 60;
 
 /**
  * Shared shell for both states of this page (the sign-in screen and the
@@ -258,8 +253,9 @@ function jamaat_render_footer(): void
 }
 
 /**
- * Build one fully-enriched Sabeel statement (bulk data from the shared
- * snapshot when it is fresh, live per-member Faiz/Hoob lookups always).
+ * Build one fully-enriched Sabeel statement from live JamaatOnline dues and
+ * DB-backed HOF contacts. The `hof` field is stripped from the returned report
+ * so no contact details are persisted in the statement JSON cache.
  *
  * @return array{report: array, fiscalYearLabel: string}
  */
@@ -270,49 +266,44 @@ function build_sabeel_report(array $config, string $sabeelNo): array
     $client = new JamaatOnlineClient($jo['base_url'], $jo['username'], $jo['password']);
     $client->login();
 
-    $cache = new JamaatDataCache(__DIR__ . '/cache/jamaat_snapshot.json');
-    $snapshot = $cache->read();
-    $useCache = $snapshot !== null && $cache->ageSeconds($snapshot) <= CACHE_MAX_AGE_SECONDS;
+    $years = $client->getFiscalYears();
+    $currentYearId = array_key_last($years);
+    $client->selectFiscalYear($currentYearId);
+    $fiscalYearLabel = $years[$currentYearId];
 
-    if ($useCache) {
-        $fiscalYearLabel = $snapshot['fiscalYearLabel'];
-        $client->selectFiscalYear($snapshot['fiscalYearId']);
+    $dueRows = $client->getSabeelDueReport($sabeelNo, '');
+    $currentAcademicYearId = array_key_last($client->getMadresaAcademicYears());
+    $madresaStudentRoster = $client->getMadresaStudentRoster();
+    $madresaFeeRows = $client->getMadresaFeeDueReport($currentAcademicYearId);
 
-        $dueRows = array_values(array_filter(
-            $snapshot['dueRows'],
-            static fn (array $row): bool => $row['sabeelNo'] === $sabeelNo
-        ));
-        $roster = $snapshot['roster'];
-        $madresaStudentRoster = $snapshot['madresaStudentRoster'];
-        $madresaFeeRows = $snapshot['madresaFeeRows'];
-    } else {
-        $years = $client->getFiscalYears();
-        $currentYearId = array_key_last($years);
-        $client->selectFiscalYear($currentYearId);
-        $fiscalYearLabel = $years[$currentYearId];
-
-        $dueRows = $client->getSabeelDueReport($sabeelNo, '');
-        $roster = $client->getSabeelMemberRoster('', $sabeelNo);
-
-        $currentAcademicYearId = array_key_last($client->getMadresaAcademicYears());
-        $madresaStudentRoster = $client->getMadresaStudentRoster();
-        $madresaFeeRows = $client->getMadresaFeeDueReport($currentAcademicYearId);
-    }
-
-    $itsNoToMemberId = [];
-    foreach ($roster as $memberId => $member) {
-        $itsNoToMemberId[$member['itsNo']] = $memberId;
-    }
+    $itsNos = array_values(array_unique(array_map(
+        static fn (array $row): string => (string) ($row['itsNo'] ?? ''),
+        $dueRows
+    )));
+    $hofByIts = MemberContacts::byIts(MemberContacts::connection(), $itsNos);
 
     $builder = new SabeelReportBuilder($client);
-    $reports = $builder->buildFromDueRows($dueRows, $itsNoToMemberId, $madresaFeeRows, $madresaStudentRoster, $fiscalYearLabel);
+    $reports = $builder->buildFromDueRows($dueRows, $hofByIts, $madresaFeeRows, $madresaStudentRoster, $fiscalYearLabel);
     $report = $reports[$sabeelNo] ?? null;
 
     if ($report === null) {
         throw new \RuntimeException("No Sabeel found with number \"$sabeelNo\".");
     }
 
+    // Contacts live only in jamaat_members, never in the statement cache.
+    $report['hof'] = [];
+
     return ['report' => $report, 'fiscalYearLabel' => $fiscalYearLabel];
+}
+
+/** Re-attach the HOF's current contact details from DB before rendering. */
+function attach_hof_contact(?array &$report): void
+{
+    if ($report === null) {
+        return;
+    }
+    $itsNo = (string) ($report['itsNo'] ?? '');
+    $report['hof'] = $itsNo !== '' ? MemberContacts::forIts(MemberContacts::connection(), $itsNo) : [];
 }
 
 $configPath = __DIR__ . '/config/config.php';
@@ -463,6 +454,8 @@ if ($selectedSabeel !== null) {
         $fiscalYearLabel = $cached['fiscalYearLabel'];
         $generatedAt = (int) $cached['generatedAt'];
     }
+
+    attach_hof_contact($viewedReport);
 
     if ($viewedReport !== null) {
         $renderer = new SabeelReportRenderer(
