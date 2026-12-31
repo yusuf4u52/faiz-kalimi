@@ -17,12 +17,20 @@ final class MemberContacts
             throw new \RuntimeException('Database constants (DB_HOST/DB_NAME/DB_USER) are not defined.');
         }
 
-        return new \PDO(
+        $pdo = new \PDO(
             'mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4',
             DB_USER,
             defined('DB_PASS') ? DB_PASS : '',
             [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
         );
+
+        try {
+            DatabaseMigrator::runOnce($pdo);
+        } catch (\Throwable $e) {
+            error_log('[MemberContacts] Schema migration failed: ' . $e->getMessage());
+        }
+
+        return $pdo;
     }
 
     /**

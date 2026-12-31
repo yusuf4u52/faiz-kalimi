@@ -26,6 +26,8 @@ $db = new \PDO(
     [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
 );
 
+JamaatReport\DatabaseMigrator::runOnce($db);
+
 $started = microtime(true);
 try {
     $client = new JamaatOnlineClient($jo['base_url'], $jo['username'], $jo['password']);

@@ -390,6 +390,13 @@ if (!$isLoggedIn) {
 // the database is unreachable).
 require_once __DIR__ . '/../fmb/users/connection.php';
 
+// Apply pending SQL migrations (e.g. jamaat_members) before any lookup.
+try {
+    MemberContacts::connection();
+} catch (\Throwable $e) {
+    error_log('[jamaat/index.php] Database migration failed: ' . $e->getMessage());
+}
+
 $isAdmin = in_array($loggedInEmail, $adminEmails, true);
 
 // The Sabeel that belongs to the signed-in user, matched on the thalilist

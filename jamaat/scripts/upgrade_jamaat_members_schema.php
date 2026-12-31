@@ -23,6 +23,8 @@ $db = new \PDO(
     [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
 );
 
+JamaatReport\DatabaseMigrator::runOnce($db);
+
 $columnsOf = static function (\PDO $db, string $table): array {
     $cols = [];
     foreach ($db->query('SHOW COLUMNS FROM `' . $table . '`')->fetchAll(\PDO::FETCH_ASSOC) as $row) {
