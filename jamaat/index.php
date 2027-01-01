@@ -678,6 +678,52 @@ if ($totalDue !== null && ($totalDue <= 0.0 || $hasException)) {
     }
 }
 
+// An already-submitted form can be reprinted at any time, independently of
+// dues and the form opening time. Numbered rows are forms submitted online.
+$shehrullahPrintUrl = null;
+$shehrullahFormNo = null;
+if ($selectedSabeel !== null) {
+    try {
+        $formDb = MemberContacts::connection();
+        $formYear = $exceptionYear;
+        if ($formYear === null || $formYear <= 0) {
+            $formYear = (int) $formDb->query(
+                'SELECT `year` FROM kl_shehrullah_config WHERE start_eng_date < NOW() ORDER BY `year` DESC LIMIT 1'
+            )->fetchColumn();
+        }
+        if ($formYear > 0) {
+            $hofLookup = $formDb->prepare(
+                "SELECT COALESCE(NULLIF(hof_its, ''), its_no) AS hof_id
+                 FROM jamaat_members
+                 WHERE sabeel_no = ?
+                 ORDER BY CASE WHEN member_type = 'HOF' THEN 0 ELSE 1 END
+                 LIMIT 1"
+            );
+            $hofLookup->execute([$selectedSabeel]);
+            $formHofId = $hofLookup->fetchColumn();
+            if ($formHofId !== false && $formHofId !== null && (string) $formHofId !== '') {
+                $formLookup = $formDb->prepare(
+                    'SELECT form_no FROM kl_shehrullah_takhmeen WHERE hof_id = ? AND `year` = ? LIMIT 1'
+                );
+                $formLookup->execute([$formHofId, $formYear]);
+                $formRow = $formLookup->fetch(PDO::FETCH_ASSOC);
+                $formNo = is_array($formRow) ? trim((string) ($formRow['form_no'] ?? '')) : '';
+                if ($formNo !== '') {
+                    $printPass = ShehrullahAccess::makePrintPass($config, $selectedSabeel, session_id());
+                    if ($printPass !== null) {
+                        $shehrullahFormNo = $formNo;
+                        $shehrullahPrintUrl = '/shehrullah/index.php?t=' . rawurlencode($printPass);
+                    } else {
+                        error_log('[jamaat/index.php] Shehrullah token secret is not configured for printing.');
+                    }
+                }
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('[jamaat/index.php] Shehrullah form print lookup failed: ' . $e->getMessage());
+    }
+}
+
 jamaat_render_head(
     $selectedSabeel !== null ? 'Sabeel ' . $selectedSabeel . ' Statement' : 'Jamaat Sabeel Statement',
     'jamaat-app'
@@ -769,6 +815,12 @@ jamaat_render_head(
                                 <i class="bi bi-form-check me-1" aria-hidden="true"></i>Fill Sherullah Form
                             </button>
                         </span>
+                    <?php endif; ?>
+                    <?php if ($shehrullahPrintUrl !== null): ?>
+                        <a class="btn btn-jamaat-outline" href="<?= e($shehrullahPrintUrl) ?>" title="Form No. <?= e((string) $shehrullahFormNo) ?>">
+                            <i class="bi bi-printer me-1" aria-hidden="true"></i>Print Sherullah Form
+                            <span class="small opacity-75">(<?= e((string) $shehrullahFormNo) ?>)</span>
+                        </a>
                     <?php endif; ?>
                     <?php if ($showGrant): ?>
                         <button type="button" class="btn btn-jamaat" id="grantExceptionButton" aria-haspopup="dialog">

@@ -805,6 +805,85 @@ function add_shehrullah_takh_hub($year,$hof_id,$niyaz_hub,$iftar_count,$zabihat_
 }
 
 
+/**
+ * Return the submitted form's permanent number, assigning it on first use.
+ *
+ * Numbers are sequential per Hijri year (SHR-<year>-000001). The takhmeen row
+ * is locked while allocating, and the sequence row is locked as well, so
+ * concurrent submissions cannot receive the same number. Editing an existing
+ * form keeps its original number.
+ */
+function ensure_shehrullah_form_no($year, $hof_id)
+{
+    static $resolved = [];
+
+    $year = (int) $year;
+    $hof_id = trim((string) $hof_id);
+    $cacheKey = $year . ':' . $hof_id;
+    if (isset($resolved[$cacheKey])) {
+        return $resolved[$cacheKey];
+    }
+
+    $conn = get_database_connection(1);
+    if (!isset($conn)) {
+        error_log('[Shehrullah] Could not connect to assign form number.');
+        return null;
+    }
+
+    try {
+        // Create the year's sequence row outside the transaction so two
+        // concurrent first submissions do not deadlock upgrading locks.
+        $conn->prepare(
+            'INSERT IGNORE INTO kl_shehrullah_form_sequences (`year`, next_no) VALUES (?, 1)'
+        )->execute([$year]);
+
+        $conn->beginTransaction();
+
+        $lookup = $conn->prepare(
+            'SELECT form_no FROM kl_shehrullah_takhmeen WHERE `year` = ? AND hof_id = ? FOR UPDATE'
+        );
+        $lookup->execute([$year, $hof_id]);
+        $row = $lookup->fetch(PDO::FETCH_NUM);
+        if ($row === false) {
+            $conn->rollBack();
+            return null;
+        }
+
+        $formNo = trim((string) ($row[0] ?? ''));
+        if ($formNo === '') {
+            $sequence = $conn->prepare(
+                'SELECT next_no FROM kl_shehrullah_form_sequences WHERE `year` = ? FOR UPDATE'
+            );
+            $sequence->execute([$year]);
+            $nextNo = (int) $sequence->fetchColumn();
+            if ($nextNo < 1) {
+                $nextNo = 1;
+            }
+
+            $formNo = sprintf('SHR-%d-%06d', $year, $nextNo);
+
+            $conn->prepare(
+                'UPDATE kl_shehrullah_form_sequences SET next_no = ? WHERE `year` = ?'
+            )->execute([$nextNo + 1, $year]);
+
+            $conn->prepare(
+                "UPDATE kl_shehrullah_takhmeen SET form_no = ?
+                 WHERE `year` = ? AND hof_id = ? AND (form_no IS NULL OR form_no = '')"
+            )->execute([$formNo, $year, $hof_id]);
+        }
+
+        $conn->commit();
+        $resolved[$cacheKey] = $formNo;
+        return $formNo;
+    } catch (Throwable $e) {
+        if ($conn->inTransaction()) {
+            $conn->rollBack();
+        }
+        error_log('[Shehrullah] Form number assignment failed: ' . $e->getMessage());
+        return null;
+    }
+}
+
 function add_shehrullah_takhmeen(
     $year,
     $hof_id,
@@ -842,7 +921,16 @@ function add_shehrullah_takhmeen(
         $whatsapp,
         $sabeel
     );
-    return $result->success ? true : false;
+
+    if (!$result->success) {
+        return false;
+    }
+
+    // Assign on first submission; existing forms keep their original number.
+    // The print view also calls this, so a transient failure here is retried.
+    ensure_shehrullah_form_no($year, $hof_id);
+
+    return true;
 }
 
 

@@ -1,28 +1,32 @@
 <?php
 
 $en_sabeel = getAppData('arg1');
-$sabeel = do_decrypt($en_sabeel);
-// The admin app shows this view too. It has its own login and role check, and
-// does not load the member pass check (see _framework.php).
-if (CURRENT_DIR !== 'admin') {
-    shehrullah_assert_sabeel_allowed(trim((string) $sabeel));
-}
+$requested_id = trim((string) do_decrypt($en_sabeel));
 
-$sabeel_data = get_thaalilist_data($sabeel);
+$sabeel_data = get_thaalilist_data($requested_id);
 if (is_null($sabeel_data)) {
     //do_redirect_with_message('\home', 'Sabeel not found. Please enter correct Sabeel.');
-    $hof_id = $sabeel;
+    $hof_id = $requested_id;
     $hof_data = get_hof_data($hof_id);
     if( is_null($hof_data) ) {
         do_redirect_with_message('\home', "HOF ID ($hof_id) not found");
     } else {
         $sabeel_data = $hof_data;
     }
-
+    $sabeel = $requested_id;
 } else {
-    $hof_id = $sabeel_data->ITS_No;       
+    $hof_id = $sabeel_data->ITS_No;
+    $sabeel = trim((string) ($sabeel_data->Thali ?? ''));
+    if ($sabeel === '') {
+        $sabeel = $requested_id;
+    }
 }
 
+// The admin app shows this view too. It has its own login and role check, and
+// does not load the member pass check (see _framework.php).
+if (CURRENT_DIR !== 'admin') {
+    shehrullah_assert_print_allowed($sabeel);
+}
 
 setAppData('sabeel_data', $sabeel_data);
 setAppData('hof_id', $hof_id);
@@ -46,6 +50,11 @@ if (is_null($takhmeen_data)) {
     do_redirect_with_message('/', 'Oops! Seems form is not filled.');
 }
 setAppData('takhmeen_data', $takhmeen_data);
+
+// Stable across edits/re-submissions; also assigns a number to any older row
+// opened for printing before it had one.
+$form_no = ensure_shehrullah_form_no($hijri_year, $hof_id);
+setAppData('form_no', $form_no);
 
 function calculate_total_niyaz($attendees_data, $shehrullah_data, $pirsa_count)
 {
@@ -114,77 +123,70 @@ function content_display()
     
     // Determine which is greater: Prev. Takhmeen or Family Niyaz
     $prev_or_family_niyaz = max($last_year_takhmeen, $family_niyaz);
+    $form_no = getAppData('form_no');
     ?>
     <style>
         .smalltext {
             font-size: 11px;
         }
-        <?php if(!$print) { ?>
-			#printableArea {
-				position: relative;
-			}
-
-			/* Subtle background pattern */
-			#printableArea::before {
-				content: '';
-				position: absolute;
-				inset: 0;
-				background-image: repeating-linear-gradient(
-					-45deg,
-					transparent,
-					transparent 10px,
-					rgba(220, 53, 69, 0.02) 10px,
-					rgba(220, 53, 69, 0.02) 20px
-				);
-				z-index: 1;
-				pointer-events: none;
-			}
-
-			/* Watermark text overlay */
-			.watermark-layer {
-				position: absolute;
-				inset: 0;
-				z-index: 3;
-				pointer-events: none;
-				overflow: hidden;
-			}
-
-			.watermark-layer::after {
-				content: 'ADMIN PRINT ONLY   •   NOT FOR SELF PRINTING   •   ADMIN PRINT ONLY   •   NOT FOR SELF PRINTING   •';
-				position: absolute;
-				top: 50%;
-				left: 50%;
-				transform: translate(-50%, -50%) rotate(-45deg);
-				font-size: 36px;
-				font-weight: 900;
-				color: rgba(220, 53, 69, 0.15);
-				white-space: nowrap;
-				width: 300%;
-				text-align: center;
-				letter-spacing: 3px;
-			}
-
-			/* Table/content layer */
-			#printableArea .card-body {
-				position: relative;
-				z-index: 2;
-			}
-        <?php } ?>
+        .print-form-no {
+            font-size: 12px;
+            font-weight: 700;
+            margin-top: 4px;
+        }
+        @media print {
+            @page {
+                size: A4;
+                margin: 12mm;
+            }
+            html, body {
+                background: #fff !important;
+            }
+            header, footer, .navbar, .d-print-none {
+                display: none !important;
+            }
+            .content, .content > .container-fluid, .content .row, .content .col-12 {
+                margin: 0 !important;
+                padding: 0 !important;
+                width: 100% !important;
+                max-width: none !important;
+            }
+            #printableArea {
+                border: 0 !important;
+                border-radius: 0 !important;
+                box-shadow: none !important;
+                width: 100% !important;
+                margin: 0 !important;
+            }
+            #printableArea .card-body {
+                padding: 0 !important;
+            }
+            #printableArea table {
+                width: 100% !important;
+                page-break-inside: auto;
+            }
+            #printableArea tr {
+                page-break-inside: avoid;
+            }
+            #printableArea a[href]:after {
+                content: none !important;
+            }
+        }
     </style>
     <?php if(!$print) { ?>
-        <div class="alert alert-info" role="alert">
-            <h4>Shukran! Please visit the jamaat office for form collection.</h4>
+        <div class="alert alert-info d-print-none" role="alert">
+            <h4 class="mb-0">Shukran! Your form has been submitted. You can print it for your records.</h4>
         </div>
     <?php } ?>
     <div class="card" id="printableArea">
-		<?php if(!$print) { ?>
-			<div class="watermark-layer"></div>
-		<?php } ?>
         <div class="card-body">
             <table class='table table-bordered'>
                 <tr>
                     <th><img class="img-fluid" src="/shehrullah/assets/img/logo.png" alt="Shehrullah <?=$hijri_year?>H (Kalimi Mohalla - Poona)" width="153" height="153" /></th>
-                    <th style='width: 50%'>Shehrullah <?= $hijri_year ?>H <br/> Kalimi Masjid, KALIMI MOHALLAH</th>
+                    <th style='width: 50%'>
+                        Shehrullah <?= $hijri_year ?>H <br/> Kalimi Masjid, KALIMI MOHALLAH
+                        <div class="print-form-no">Form No: <?= htmlspecialchars((string) $form_no, ENT_QUOTES, 'UTF-8') ?></div>
+                    </th>
                     <th style='width: 25%'><?=$date?></th>
                 </tr>
             </table>
@@ -270,50 +272,22 @@ function content_display()
             </div>
         </div>
     </div>
-    <?php if($print) { ?>
-        <div class='row mt-3 text-center' id='print_button_section'>
-            <div class='col-12'>
-                <button class='btn btn-light' id='Print'>Print</button>
-            </div>            
+    <div class='row mt-3 text-center d-print-none' id='print_button_section'>
+        <div class='col-12'>
+            <button class='btn btn-light' id='Print' type='button'>Print</button>
         </div>
     </div>
     <script>
         function the_script() {
-            $('#Print').click(function () {
-                var printContents = document.getElementById('printableArea').innerHTML;
-                var originalContents = document.body.innerHTML;
-
-                var htmlToPrint = '' +
-        '<style type="text/css">' +
-        'table th, table tr, table td {' +
-        'border:1px solid #000;' +
-        'padding:0.5em;' +
-        '}' +
-        '</style>';
-    htmlToPrint += printContents;
-
-
-                document.body.innerHTML = htmlToPrint;
-                window.print();
-                document.body.innerHTML = originalContents;
-            });
-        }
-    </script>    
-    <?php
-    } else {
-        ?>
-        <style type="text/css" media="print">
-            * { display: none; }
-        </style>
-        <script>
-            document.addEventListener('keydown', function(event) {
-            if (event.ctrlKey && event.key === 'p') {
-            event.preventDefault(); 
+            var printButton = document.getElementById('Print');
+            if (printButton) {
+                printButton.addEventListener('click', function () {
+                    window.print();
+                });
             }
-            });
-        </script>
-        <?php
-    }
+        }
+    </script>
+    <?php
 }
 
 function __display_niyaz_section(...$data)

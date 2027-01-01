@@ -244,6 +244,53 @@ final class ShehrullahAccess
         return hash_equals($expected, $signature) ? $sabeel : null;
     }
 
+    /**
+     * Build a pass that only allows printing an already-submitted form. It is
+     * deliberately signed differently from a form-entry pass, so it cannot be
+     * used to open or edit the form.
+     *
+     * @param array<string, mixed> $config
+     */
+    public static function makePrintPass(array $config, string $sabeelNo, string $sessionId, ?int $now = null): ?string
+    {
+        $secret = self::secret($config);
+        if ($secret === null || !ctype_digit($sabeelNo)) {
+            return null;
+        }
+
+        $expires = ($now ?? time()) + self::PASS_TTL_SECONDS;
+        $signature = hash_hmac('sha256', 'print.' . $sabeelNo . '.' . $expires . '.' . $sessionId, $secret);
+
+        return $sabeelNo . '.' . $expires . '.' . $signature;
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     * @return string|null The authorised Sabeel number, or null if the pass is
+     *   invalid, expired, issued for another session, or is not a print pass.
+     */
+    public static function verifyPrintPass(array $config, string $token, string $sessionId, ?int $now = null): ?string
+    {
+        $secret = self::secret($config);
+        if ($secret === null) {
+            return null;
+        }
+
+        $parts = explode('.', $token);
+        if (count($parts) !== 3) {
+            return null;
+        }
+
+        [$sabeel, $expires, $signature] = $parts;
+        if (!ctype_digit($sabeel) || !ctype_digit($expires) || (int) $expires < ($now ?? time())) {
+            return null;
+        }
+
+        $expected = hash_hmac('sha256', 'print.' . $sabeel . '.' . $expires . '.' . $sessionId, $secret);
+
+        return hash_equals($expected, $signature) ? $sabeel : null;
+    }
+
     /** @return array{sabeel: string, expires: int} */
     public static function newSessionGrant(string $sabeel, ?int $now = null): array
     {
