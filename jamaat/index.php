@@ -392,7 +392,7 @@ require_once __DIR__ . '/../fmb/users/connection.php';
 
 // Apply pending SQL migrations (e.g. jamaat_members) before any lookup.
 try {
-    MemberContacts::connection();
+    $jamaatDb = MemberContacts::connection();
 } catch (\Throwable $e) {
     error_log('[jamaat/index.php] Database migration failed: ' . $e->getMessage());
 }
@@ -446,6 +446,13 @@ $_SESSION['jamaat_csrf_token'] ??= bin2hex(random_bytes(32));
 $csrfToken = $_SESSION['jamaat_csrf_token'];
 
 $refreshRequested = $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'refresh';
+$grantRequested = $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'grant_exception';
+if ($grantRequested && (!$canGrantException || $selectedSabeel === null
+    || ($_POST['sabeel_no'] ?? null) !== $selectedSabeel
+    || !is_string($_POST['csrf_token'] ?? null) || !hash_equals($csrfToken, $_POST['csrf_token']))) {
+    http_response_code(403);
+    exit('Exception request denied. Reload the statement and try again.');
+}
 $errorMessage = null;
 $refreshBlocked = false;
 $reportHtml = null;
@@ -509,7 +516,7 @@ if ($selectedSabeel !== null) {
     }
 }
 
-// jamaat only checks that all dues are clear and issues a short-lived,
+// Cleared dues or an active yearly exception qualify for a short-lived,
 // session-bound signed pass. Shehrullah itself enforces the scheduled opening
 // time and responds with an error if the form is accessed too early.
 $shehrullahFormUrl = null;
@@ -517,7 +524,58 @@ $shehrullahHoldReason = 'The Sherullah form becomes available once all dues are 
 $totalDue = $viewedReport !== null && $selectedSabeel !== null
     ? SabeelReportRenderer::totalDue($viewedReport)
     : null;
-if ($totalDue !== null && $totalDue <= 0.0) {
+$hasException = false;
+$exceptionYear = null;
+$showGrant = false;
+if ($totalDue !== null && $totalDue > 0.0) {
+    try {
+        if (!isset($jamaatDb)) {
+            throw new RuntimeException('Database unavailable');
+        }
+        // Match get_current_hijri_year() in shehrullah/_dto.php.
+        $exceptionYear = (int) $jamaatDb->query(
+            'SELECT year FROM kl_shehrullah_config WHERE start_eng_date < NOW() ORDER BY year DESC LIMIT 1'
+        )->fetchColumn();
+        if ($exceptionYear <= 0) {
+            throw new RuntimeException('No active Shehrullah year');
+        }
+        $lookup = $jamaatDb->prepare(
+            'SELECT 1 FROM shehrullah_exceptions WHERE sabeel_no = ? AND `year` = ? AND is_active = 1 LIMIT 1'
+        );
+        $lookup->execute([$selectedSabeel, $exceptionYear]);
+        $hasException = (bool) $lookup->fetchColumn();
+        $showGrant = $canGrantException && !$hasException && $errorMessage === null;
+        if ($grantRequested && $showGrant) {
+            $reason = is_string($_POST['reason'] ?? null) ? trim($_POST['reason']) : '';
+            if (($_POST['year'] ?? null) !== (string) $exceptionYear) {
+                $errorMessage = 'The Shehrullah year changed. Review the statement and try again.';
+            } elseif ($reason === '' || mb_strlen($reason, 'UTF-8') > 1000) {
+                $errorMessage = 'Enter a reason of up to 1,000 characters.';
+            } else {
+                $insert = $jamaatDb->prepare(
+                    'INSERT INTO shehrullah_exceptions (sabeel_no, `year`, granted_by, reason) VALUES (?, ?, ?, ?)'
+                );
+                try {
+                    $insert->execute([$selectedSabeel, $exceptionYear, $loggedInEmail, $reason]);
+                } catch (PDOException $e) {
+                    // Another approver may have submitted the same grant concurrently.
+                    if (($e->errorInfo[1] ?? null) !== 1062) {
+                        throw $e;
+                    }
+                }
+                header('Location: ?sabeel_no=' . rawurlencode($selectedSabeel), true, 303);
+                exit;
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('[jamaat] Exception check or grant failed: ' . $e->getMessage());
+        $showGrant = false;
+        $errorMessage ??= 'Could not verify Shehrullah exception status. Please reload the statement.';
+    }
+} elseif ($grantRequested && $errorMessage === null) {
+    $errorMessage = 'No exception was granted. A statement with outstanding dues is required.';
+}
+if ($totalDue !== null && ($totalDue <= 0.0 || $hasException)) {
     $pass = ShehrullahAccess::makePass($config, $selectedSabeel, session_id());
     if ($pass !== null) {
         $shehrullahFormUrl = '/shehrullah/index.php?t=' . rawurlencode($pass);
@@ -637,8 +695,8 @@ jamaat_render_head(
                             </button>
                         </span>
                     <?php endif; ?>
-                    <?php if ($canGrantException && $totalDue !== null && $totalDue > 0.0): ?>
-                        <button type="button" class="btn btn-success" id="grantExceptionButton" disabled>
+                    <?php if ($showGrant): ?>
+                        <button type="button" class="btn btn-success" id="grantExceptionButton" aria-haspopup="dialog">
                             <i class="bi bi-shield-check me-1" aria-hidden="true"></i>Grant Exception
                         </button>
                     <?php endif; ?>
@@ -648,6 +706,26 @@ jamaat_render_head(
                         </button>
                     <?php endif; ?>
                 </div>
+                <?php if ($hasException): ?>
+                    <p class="text-success mt-2 mb-0" role="status">Shehrullah exception active for <?= $exceptionYear ?> AH. Outstanding dues remain payable.</p>
+                <?php elseif ($showGrant): ?>
+                    <dialog id="grantDialog" class="border-0 rounded shadow p-4" aria-labelledby="grantTitle">
+                        <form method="post">
+                            <h2 class="h5" id="grantTitle">Grant exception for Sabeel <?= e($selectedSabeel) ?>?</h2>
+                            <p>This allows form access for <?= $exceptionYear ?> AH. Outstanding dues remain payable.</p>
+                            <input type="hidden" name="action" value="grant_exception">
+                            <input type="hidden" name="csrf_token" value="<?= e($csrfToken) ?>">
+                            <input type="hidden" name="sabeel_no" value="<?= e($selectedSabeel) ?>">
+                            <input type="hidden" name="year" value="<?= $exceptionYear ?>">
+                            <label class="form-label" for="grantReason">Reason for exception</label>
+                            <textarea class="form-control" id="grantReason" name="reason" maxlength="1000" rows="3" required autofocus></textarea>
+                            <div class="d-flex justify-content-end gap-2 mt-3">
+                                <button type="button" class="btn btn-outline-secondary" id="cancelGrant">Cancel</button>
+                                <button type="submit" class="btn btn-success">Confirm Exception</button>
+                            </div>
+                        </form>
+                    </dialog>
+                <?php endif; ?>
                 <p class="small text-body-secondary mt-2 mb-0" id="refreshNote">Refreshing fetches the latest statement and can take a few minutes.</p>
                 <?php if ($shehrullahFormUrl === null): ?>
                     <p class="small text-body-secondary mt-1 mb-0"><i class="bi bi-lock me-1" aria-hidden="true"></i><?= e($shehrullahHoldReason) ?></p>
@@ -667,6 +745,11 @@ jamaat_render_head(
 
 <script>
     (function () {
+        var dialog = document.getElementById('grantDialog');
+        if (dialog) {
+            document.getElementById('grantExceptionButton').onclick = function () { dialog.showModal(); };
+            document.getElementById('cancelGrant').onclick = function () { dialog.close(); };
+        }
         var form = document.getElementById('refreshForm');
         if (form) {
             form.addEventListener('submit', function () {
