@@ -453,7 +453,8 @@ $csrfToken = $_SESSION['jamaat_csrf_token'];
 
 $refreshRequested = $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'refresh';
 $grantRequested = $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'grant_exception';
-if ($grantRequested && (!$canGrantException || $selectedSabeel === null
+$revokeRequested = $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'revoke_exception';
+if (($grantRequested || $revokeRequested) && (!$canGrantException || $selectedSabeel === null
     || ($_POST['sabeel_no'] ?? null) !== $selectedSabeel
     || !is_string($_POST['csrf_token'] ?? null) || !hash_equals($csrfToken, $_POST['csrf_token']))) {
     http_response_code(403);
@@ -533,7 +534,7 @@ $totalDue = $viewedReport !== null && $selectedSabeel !== null
 $hasException = false;
 $exceptionYear = null;
 $showGrant = false;
-if ($totalDue !== null && $totalDue > 0.0) {
+if ($totalDue !== null && ($totalDue > 0.0 || $canGrantException)) {
     $exceptionFailure = 'Could not connect to the Jamaat database.';
     try {
         // A slow JamaatOnline report can outlast MySQL's idle timeout.
@@ -549,11 +550,29 @@ if ($totalDue !== null && $totalDue > 0.0) {
         }
         $exceptionFailure = 'Could not read kl_shehrullah_exceptions. Check the table, columns and database permissions.';
         $lookup = $jamaatDb->prepare(
-            'SELECT 1 FROM kl_shehrullah_exceptions WHERE sabeel_no = ? AND `year` = ? AND is_active = 1 LIMIT 1'
+            'SELECT id, granted_by, granted_at, reason FROM kl_shehrullah_exceptions
+             WHERE sabeel_no = ? AND `year` = ? AND is_active = 1 LIMIT 1'
         );
         $lookup->execute([$selectedSabeel, $exceptionYear]);
-        $hasException = (bool) $lookup->fetchColumn();
-        $showGrant = $canGrantException && !$hasException && $errorMessage === null;
+        $activeException = $lookup->fetch(PDO::FETCH_ASSOC);
+        $hasException = $activeException !== false;
+        $showGrant = $canGrantException && $totalDue > 0.0 && !$hasException && $errorMessage === null;
+        if ($revokeRequested) {
+            if (!$hasException || ($_POST['year'] ?? null) !== (string) $exceptionYear
+                || ($_POST['exception_id'] ?? null) !== (string) $activeException['id']) {
+                $errorMessage = 'The exception changed. Nothing was revoked. Review the current statement.';
+            } else {
+                $exceptionFailure = 'Could not revoke the exception. Check the PHP error log.';
+                // Bind the update to the exact approval shown in the confirmation dialog.
+                $revoke = $jamaatDb->prepare(
+                    'UPDATE kl_shehrullah_exceptions SET is_active = 0, revoked_by = ?, revoked_at = NOW()
+                     WHERE id = ? AND sabeel_no = ? AND `year` = ? AND is_active = 1'
+                );
+                $revoke->execute([$loggedInEmail, $activeException['id'], $selectedSabeel, $exceptionYear]);
+                header('Location: ?sabeel_no=' . rawurlencode($selectedSabeel), true, 303);
+                exit;
+            }
+        }
         if ($grantRequested && $showGrant) {
             $exceptionFailure = 'Could not save the exception. Check the PHP error log for the grant failure.';
             $reason = is_string($_POST['reason'] ?? null) ? trim($_POST['reason']) : '';
@@ -578,7 +597,7 @@ if ($totalDue !== null && $totalDue > 0.0) {
             }
         }
     } catch (Throwable $e) {
-        error_log('[jamaat] Exception check or grant failed: ' . $e->getMessage());
+        error_log('[jamaat] Exception lookup or update failed: ' . $e->getMessage());
         $showGrant = false;
         $errorMessage ??= $canGrantException
             ? $exceptionFailure . ($e instanceof PDOException ? ' SQLSTATE ' . $e->getCode() : '')
@@ -719,7 +738,29 @@ jamaat_render_head(
                     <?php endif; ?>
                 </div>
                 <?php if ($hasException): ?>
-                    <p class="text-success mt-2 mb-0" role="status">Shehrullah exception active for <?= $exceptionYear ?> AH. Outstanding dues remain payable.</p>
+                    <p class="text-success mt-2 mb-0" role="status">Shehrullah exception active for <?= $exceptionYear ?> AH.<?php if ($totalDue > 0): ?> Outstanding dues remain payable.<?php endif; ?></p>
+                    <?php if ($canGrantException): ?>
+                        <div class="small mt-2 text-break">
+                            Granted by <?= e($activeException['granted_by']) ?> on <?= e($activeException['granted_at']) ?>
+                            <div><strong>Reason</strong> <?= e($activeException['reason'] ?: 'No reason recorded') ?></div>
+                        </div>
+                        <button type="button" class="btn btn-outline-danger mt-2" id="revokeExceptionButton" aria-haspopup="dialog">Revoke Exception</button>
+                        <dialog id="revokeDialog" class="border-0 rounded shadow p-4" aria-labelledby="revokeTitle">
+                            <form method="post">
+                                <h2 class="h5" id="revokeTitle">Revoke exception for Sabeel <?= e($selectedSabeel) ?>?</h2>
+                                <p>For <?= $exceptionYear ?> AH, the form button will be available only when dues are clear.</p>
+                                <input type="hidden" name="action" value="revoke_exception">
+                                <input type="hidden" name="csrf_token" value="<?= e($csrfToken) ?>">
+                                <input type="hidden" name="sabeel_no" value="<?= e($selectedSabeel) ?>">
+                                <input type="hidden" name="year" value="<?= $exceptionYear ?>">
+                                <input type="hidden" name="exception_id" value="<?= e((string) $activeException['id']) ?>">
+                                <div class="d-flex justify-content-end gap-2 mt-3">
+                                    <button type="button" class="btn btn-outline-secondary" id="cancelRevoke" autofocus>Cancel</button>
+                                    <button type="submit" class="btn btn-danger">Confirm Revocation</button>
+                                </div>
+                            </form>
+                        </dialog>
+                    <?php endif; ?>
                 <?php elseif ($showGrant): ?>
                     <dialog id="grantDialog" class="border-0 rounded shadow p-4" aria-labelledby="grantTitle">
                         <form method="post">
@@ -757,6 +798,11 @@ jamaat_render_head(
 
 <script>
     (function () {
+        var revokeDialog = document.getElementById('revokeDialog');
+        if (revokeDialog) {
+            document.getElementById('revokeExceptionButton').onclick = function () { revokeDialog.showModal(); };
+            document.getElementById('cancelRevoke').onclick = function () { revokeDialog.close(); };
+        }
         var dialog = document.getElementById('grantDialog');
         if (dialog) {
             document.getElementById('grantExceptionButton').onclick = function () { dialog.showModal(); };
