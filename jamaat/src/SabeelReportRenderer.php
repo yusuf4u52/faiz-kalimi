@@ -59,10 +59,8 @@ final class SabeelReportRenderer
     {
         $report = self::clampNegativeAmounts($report);
         $hof = $report['hof'];
-        if ($isAdmin):
             print_r($report);
             print_r($hof);
-        endif;
 
         $sabeelNoRaw = $report['sabeelNo'];
         $sabeelPayee = $this->sectionPayee('sabeel');
