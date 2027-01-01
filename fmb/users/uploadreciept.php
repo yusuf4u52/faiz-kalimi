@@ -241,7 +241,7 @@ function receipt_parse_date($value): string
                                 db_query(
                                     $link,
                                     "INSERT INTO `$receiptsTable`
-                                        (`Receipt_No`, `Thali_No`, `userid`, `name`, `Amount`, `Date`, `received_by`, `payment_type`, `transaction_id`, `takmeen_year`)
+                                        (`Receipt_No`, `Thali_No`, `userid`, `name`, `Amount`, `Date`, `received_by`, `payment_type`, `transaction_id`, `takmeem_year`)
                                      VALUES (?, ?, ?, ?, ?, ?, 'saminabarnagarwala2812@gmail.com', ?, ?, ?)
                                      ON DUPLICATE KEY UPDATE
                                         `Thali_No` = VALUES(`Thali_No`),
@@ -251,7 +251,7 @@ function receipt_parse_date($value): string
                                         `received_by` = VALUES(`received_by`),
                                         `payment_type` = VALUES(`payment_type`),
                                         `transaction_id` = VALUES(`transaction_id`),
-                                        `takmeen_year` = VALUES(`takmeen_year`)",
+                                        `takmeem_year` = VALUES(`takmeem_year`)",
                                     "ssisdssss",
                                     [
                                         $Receipt_No,

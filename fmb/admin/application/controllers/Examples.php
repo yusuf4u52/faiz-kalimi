@@ -17,19 +17,14 @@ class Examples extends CI_Controller
 		$this->load->view('example.php', $output);
 	}
 
-	public function offices()
-	{
-		$output = $this->grocery_crud->render();
-
-		$this->_example_output($output);
-	}
-
 	function faiz()
 	{
 		session_start();
 		if (!is_null($_SESSION['fromLogin']) && in_array($_SESSION['email'], array('moizagasiyawala@gmail.com','tinwalaabizer@gmail.com', 'mulla.moiz@gmail.com', 'yusuf4u52@gmail.com', 'itsammara@gmail.com'))) {
-		} else
+		} else {
 			header("Location: /fmb/index.php");
+			exit;
+		}
 
 		$crud = new grocery_CRUD();
 		$crud->set_table('thalilist');
@@ -43,8 +38,10 @@ class Examples extends CI_Controller
 	{
 		session_start();
 		if (!is_null($_SESSION['fromLogin']) && in_array($_SESSION['email'], array('moizagasiyawala@gmail.com', 'mulla.moiz@gmail.com', 'yusuf4u52@gmail.com'))) {
-		} else
+		} else {
 			header("Location: /fmb/index.php");
+			exit;
+		}
 
 		$crud = new grocery_CRUD();
 		$crud->set_table('transporter_daily_count');
@@ -58,8 +55,10 @@ class Examples extends CI_Controller
 	{
 		session_start();
 		if (!is_null($_SESSION['fromLogin']) && in_array($_SESSION['email'], array('moizagasiyawala@gmail.com','mulla.moiz@gmail.com', 'yusuf4u52@gmail.com'))) {
-		} else
+		} else {
 			header("Location: /fmb/index.php");
+			exit;
+		}
 
 		$crud = new grocery_CRUD();
 		$crud->set_table('not_picked_up');
@@ -73,8 +72,10 @@ class Examples extends CI_Controller
 	{
 		session_start();
 		if (!is_null($_SESSION['fromLogin']) && in_array($_SESSION['email'], array('moizagasiyawala@gmail.com','mulla.moiz@gmail.com', 'yusuf4u52@gmail.com'))) {
-		} else
+		} else {
 			header("Location: /fmb/index.php");
+			exit;
+		}
 
 		$crud = new grocery_CRUD();
 		$crud->set_table('daily_hisab_items');
@@ -88,8 +89,10 @@ class Examples extends CI_Controller
 	{
 		session_start();
 		if (!is_null($_SESSION['fromLogin']) && in_array($_SESSION['email'], array('moizagasiyawala@gmail.com','mulla.moiz@gmail.com', 'yusuf4u52@gmail.com'))) {
-		} else
+		} else {
 			header("Location: /fmb/index.php");
+			exit;
+		}
 
 		$crud = new grocery_CRUD();
 		$crud->set_table('daily_hisab');
@@ -103,8 +106,10 @@ class Examples extends CI_Controller
 	{
 		session_start();
 		if (!is_null($_SESSION['fromLogin']) && in_array($_SESSION['email'], array('moizagasiyawala@gmail.com','mulla.moiz@gmail.com', 'yusuf4u52@gmail.com'))) {
-		} else
+		} else {
 			header("Location: /fmb/index.php");
+			exit;
+		}
 
 		$crud = new grocery_CRUD();
 		$crud->set_table('account');
@@ -121,8 +126,10 @@ class Examples extends CI_Controller
 	{
 		session_start();
 		if (!is_null($_SESSION['fromLogin']) && in_array($_SESSION['email'], array('moizagasiyawala@gmail.com','mulla.moiz@gmail.com', 'yusuf4u52@gmail.com'))) {
-		} else
+		} else {
 			header("Location: /fmb/index.php");
+			exit;
+		}
 
 		$crud = new grocery_CRUD();
 		$crud->set_table('sf_hisab');
@@ -136,8 +143,10 @@ class Examples extends CI_Controller
 	{
 		session_start();
 		if (!is_null($_SESSION['fromLogin']) && in_array($_SESSION['email'], array('moizagasiyawala@gmail.com','mulla.moiz@gmail.com', 'yusuf4u52@gmail.com'))) {
-		} else
+		} else {
 			header("Location: /fmb/index.php");
+			exit;
+		}
 
 		$crud = new grocery_CRUD();
 		$crud->set_table('receipts');
@@ -155,6 +164,7 @@ class Examples extends CI_Controller
 		if (!is_null($_SESSION['fromLogin']) && in_array($_SESSION['email'], array('moizagasiyawala@gmail.com','mulla.moiz@gmail.com', 'yusuf4u52@gmail.com'))) {
 		} else {
 			header("Location: /fmb/index.php");
+			exit;
 		}
 
 		$crud = new grocery_CRUD();
@@ -171,8 +181,10 @@ class Examples extends CI_Controller
 	{
 		session_start();
 		if (!is_null($_SESSION['fromLogin']) && in_array($_SESSION['email'], array('moizagasiyawala@gmail.com','mulla.moiz@gmail.com', 'yusuf4u52@gmail.com'))) {
-		} else
+		} else {
 			header("Location: /fmb/index.php");
+			exit;
+		}
 
 		$crud = new grocery_CRUD();
 		$crud->set_model('Event_join');

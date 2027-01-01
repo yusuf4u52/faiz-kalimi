@@ -39,8 +39,8 @@ function get_sector_list() {
 function get_miqaat_byid($id)
 {
     $query = "SELECT id,name,details,start_datetime,end_datetime FROM miqaat 
-    WHERE id = '$id'";
-    return fetch_data($query);
+    WHERE id = ?";
+    return fetch_data($query, [$id]);
 }
 
 function get_thaali_by_sabeel($sabeel)
@@ -65,8 +65,8 @@ Transporter
 from thalilist T
 left Join subsector Sub on T.subsector = Sub.subsector 
 left join subsector Sec on Sec.sub_sectorits = 'Masoolin' and Sec.sector = T.sector
-where thali ='$sabeel'";
-    return fetch_data($query);
+where thali = ?";
+    return fetch_data($query, [$sabeel]);
 }
 
 function get_roti_report($miqaat, $itsid=null)
@@ -99,35 +99,37 @@ function get_roti_report($miqaat, $itsid=null)
     Join roti_maker rm on rm.sabeel = t.thali
     left Join get_kg_details msl on t.sector = msl.sector and msl.KG_Type ='Masoolin'
     left Join get_kg_details msd on t.subsector = msd.subsector and msd.KG_Type ='Musaidin'
-    WHERE rd.event = '$miqaat' ";
+    WHERE rd.event = ? ";
+    $params = [$miqaat];
 
     if( isset($itsid) ) {
-        $query .= " AND (msl.ITS_NO = '$itsid' OR msd.ITS_NO = '$itsid') ";
+        $query .= " AND (msl.ITS_NO = ? OR msd.ITS_NO = ?) ";
+        array_push($params, $itsid, $itsid);
     }
 
     $query .= ' ORDER BY t.subsector,rm.sabeel;';
 
-    return fetch_data($query);
+    return fetch_data($query, $params);
 }
 
 function get_rotimaker_by_sabeel($sabeel)
 {
-    $query = "SELECT * FROM roti_maker WHERE sabeel =  '$sabeel'";
-    return fetch_data($query);
+    $query = "SELECT * FROM roti_maker WHERE sabeel = ?";
+    return fetch_data($query, [$sabeel]);
 }
 
 function get_roti_data_for($sabeel, $miqaat)
 {
-    $query = "SELECT roti_count FROM roti_data WHERE sabeel =  '$sabeel' and event = '$miqaat'";
-    return fetch_data($query);
+    $query = "SELECT roti_count FROM roti_data WHERE sabeel = ? and event = ?";
+    return fetch_data($query, [$sabeel, $miqaat]);
 }
 
 function register_roti_maker($sabeel, $itsid, $full_name, $contact, $roti_count, $miqaat_id)
 {
     $query = "INSERT INTO roti_maker (itsid,full_name,mobile,roti_count,sabeel) 
-    VALUES ('$itsid','$full_name','$contact','$roti_count','$sabeel');";
+    VALUES (?, ?, ?, ?, ?);";
 
-    $rotimaker_result = change_data($query);
+    $rotimaker_result = change_data($query, [$itsid, $full_name, $contact, $roti_count, $sabeel]);
     if (is_record_found($rotimaker_result)) {
         return set_roti_count_for_miqaat($sabeel, $roti_count, $miqaat_id);
     } else {
@@ -138,8 +140,8 @@ function register_roti_maker($sabeel, $itsid, $full_name, $contact, $roti_count,
 function set_roti_count_for_miqaat($sabeel, $roti_count, $miqaat_id)
 {
     $query = "INSERT INTO roti_data (sabeel, event, roti_count) 
-    VALUES ('$sabeel','$miqaat_id','$roti_count') ON DUPLICATE KEY UPDATE roti_count='$roti_count';";
-    $rotidata_result = change_data($query);
+    VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE roti_count = ?;";
+    $rotidata_result = change_data($query, [$sabeel, $miqaat_id, $roti_count, $roti_count]);
     if (is_record_found($rotidata_result)) {
         return 'pass';
     } else {

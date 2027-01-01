@@ -19,7 +19,7 @@ function _handle_post()
     setAppData('sabeel_data', $sabeel_data);
 
     $action = $_POST['action'] ?? '';
-    if( function_exists($action) ) {
+    if (in_array($action, ['doSearch', 'doChangeClearance'], true)) {
         $action();
     }
     // if( $action === 'doChangeClearance' ) {
