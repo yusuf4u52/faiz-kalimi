@@ -25,6 +25,7 @@ $db = new \PDO(
     DB_PASS,
     [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
 );
+$db->exec('SET SESSION wait_timeout = 600');
 
 JamaatReport\DatabaseMigrator::runOnce($db);
 

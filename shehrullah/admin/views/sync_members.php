@@ -23,6 +23,7 @@ if (is_post() && ($_POST['action'] ?? '') === 'sync') {
             DB_PASS,
             [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
         );
+        $db->exec('SET SESSION wait_timeout = 600');
         $client = new JamaatOnlineClient($jo['base_url'], $jo['username'], $jo['password']);
         $sync = new JamaatMembersSync($db, $client);
         $summary = $sync->sync();
