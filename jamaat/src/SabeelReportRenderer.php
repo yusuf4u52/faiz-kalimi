@@ -59,6 +59,10 @@ final class SabeelReportRenderer
     {
         $report = self::clampNegativeAmounts($report);
         $hof = $report['hof'];
+        if ($isAdmin):
+            print_r($report);
+            print_r($hof);
+        endif;
 
         $sabeelNoRaw = $report['sabeelNo'];
         $sabeelPayee = $this->sectionPayee('sabeel');
@@ -121,7 +125,7 @@ final class SabeelReportRenderer
         $fiscalYearLabel = $this->esc($fiscalYearLabel);
         $sabeelNo = $this->esc($report['sabeelNo']);
         $itsNo = $this->esc($report['itsNo']);
-        $hofName = $this->esc($report['fullname'] ?? '');
+        $hofName = $this->esc($hof['fullname'] ?? '');
         $sabeelTotal = $this->esc($this->formatOutstanding($report['sabeelTotal']));
         $sabeelTotalTillYearEnd = $this->esc($this->formatOutstanding($report['sabeelTotalTillYearEnd']));
         $faizPreviousDue = $this->esc($this->formatOutstanding($report['faizPreviousDue']));
