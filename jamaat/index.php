@@ -156,6 +156,26 @@ h1, h2, h3, h4 { font-family: "Alice", Georgia, "Times New Roman", serif; }
     opacity: .75;
 }
 
+.btn-jamaat-revoke {
+    --bs-btn-color: #914b17;
+    --bs-btn-border-color: var(--jamaat-accent);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: #914b17;
+    --bs-btn-hover-border-color: #914b17;
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: #783d12;
+    --bs-btn-active-border-color: #783d12;
+    font-weight: 600;
+}
+
+.btn-jamaat-revoke-solid {
+    --bs-btn-color: #fff;
+    --bs-btn-bg: #914b17;
+    --bs-btn-border-color: #914b17;
+    --bs-btn-hover-bg: #783d12;
+    --bs-btn-hover-border-color: #783d12;
+}
+
 .btn-jamaat-outline {
     border-color: var(--jamaat-primary);
     color: var(--jamaat-primary);
@@ -727,7 +747,7 @@ jamaat_render_head(
                         </span>
                     <?php endif; ?>
                     <?php if ($showGrant): ?>
-                        <button type="button" class="btn btn-success" id="grantExceptionButton" aria-haspopup="dialog">
+                        <button type="button" class="btn btn-jamaat" id="grantExceptionButton" aria-haspopup="dialog">
                             <i class="bi bi-shield-check me-1" aria-hidden="true"></i>Grant Exception
                         </button>
                     <?php endif; ?>
@@ -744,7 +764,7 @@ jamaat_render_head(
                             Granted by <?= e($activeException['granted_by']) ?> on <?= e($activeException['granted_at']) ?>
                             <div><strong>Reason</strong> <?= e($activeException['reason'] ?: 'No reason recorded') ?></div>
                         </div>
-                        <button type="button" class="btn btn-outline-danger mt-2" id="revokeExceptionButton" aria-haspopup="dialog">Revoke Exception</button>
+                        <button type="button" class="btn btn-jamaat-revoke mt-2" id="revokeExceptionButton" aria-haspopup="dialog">Revoke Exception</button>
                         <dialog id="revokeDialog" class="border-0 rounded shadow p-4" aria-labelledby="revokeTitle">
                             <form method="post">
                                 <h2 class="h5" id="revokeTitle">Revoke exception for Sabeel <?= e($selectedSabeel) ?>?</h2>
@@ -755,8 +775,8 @@ jamaat_render_head(
                                 <input type="hidden" name="year" value="<?= $exceptionYear ?>">
                                 <input type="hidden" name="exception_id" value="<?= e((string) $activeException['id']) ?>">
                                 <div class="d-flex justify-content-end gap-2 mt-3">
-                                    <button type="button" class="btn btn-outline-secondary" id="cancelRevoke" autofocus>Cancel</button>
-                                    <button type="submit" class="btn btn-danger">Confirm Revocation</button>
+                                    <button type="button" class="btn btn-jamaat-outline" id="cancelRevoke" autofocus>Cancel</button>
+                                    <button type="submit" class="btn btn-jamaat-revoke btn-jamaat-revoke-solid">Confirm Revocation</button>
                                 </div>
                             </form>
                         </dialog>
@@ -773,8 +793,8 @@ jamaat_render_head(
                             <label class="form-label" for="grantReason">Reason for exception</label>
                             <textarea class="form-control" id="grantReason" name="reason" maxlength="1000" rows="3" required autofocus></textarea>
                             <div class="d-flex justify-content-end gap-2 mt-3">
-                                <button type="button" class="btn btn-outline-secondary" id="cancelGrant">Cancel</button>
-                                <button type="submit" class="btn btn-success">Confirm Exception</button>
+                                <button type="button" class="btn btn-jamaat-outline" id="cancelGrant">Cancel</button>
+                                <button type="submit" class="btn btn-jamaat">Confirm Exception</button>
                             </div>
                         </form>
                     </dialog>
