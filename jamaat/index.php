@@ -392,13 +392,19 @@ require_once __DIR__ . '/../fmb/users/connection.php';
 
 // Apply pending SQL migrations (e.g. jamaat_members) before any lookup.
 try {
-    $jamaatDb = MemberContacts::connection();
+    MemberContacts::connection();
 } catch (\Throwable $e) {
     error_log('[jamaat/index.php] Database migration failed: ' . $e->getMessage());
 }
 
 $isAdmin = in_array($loggedInEmail, $adminEmails, true);
-$canGrantException = in_array($loggedInEmail, $config['access']['exception_emails'] ?? [], true);
+$canGrantException = false;
+foreach ($config['access']['exception_emails'] ?? [] as $email) {
+    if (is_string($email) && trim($email) !== '' && strcasecmp(trim($email), trim($loggedInEmail)) === 0) {
+        $canGrantException = true;
+        break;
+    }
+}
 
 // The Sabeel that belongs to the signed-in user, matched on the thalilist
 // Email_ID/SEmail_ID columns. No Active/hardstop filter: a stopped Sabeel can
@@ -528,24 +534,28 @@ $hasException = false;
 $exceptionYear = null;
 $showGrant = false;
 if ($totalDue !== null && $totalDue > 0.0) {
+    $exceptionFailure = 'Could not connect to the Jamaat database.';
     try {
-        if (!isset($jamaatDb)) {
-            throw new RuntimeException('Database unavailable');
-        }
+        // A slow JamaatOnline report can outlast MySQL's idle timeout.
+        $jamaatDb = MemberContacts::connection();
+        $exceptionFailure = 'Could not read the year from kl_shehrullah_config.';
         // Match get_current_hijri_year() in shehrullah/_dto.php.
         $exceptionYear = (int) $jamaatDb->query(
-            'SELECT year FROM kl_shehrullah_config WHERE start_eng_date < NOW() ORDER BY year DESC LIMIT 1'
+            'SELECT `year` FROM kl_shehrullah_config WHERE start_eng_date < NOW() ORDER BY `year` DESC LIMIT 1'
         )->fetchColumn();
         if ($exceptionYear <= 0) {
+            $exceptionFailure = 'No active Shehrullah year. Check the Hijri year and start date in Shehrullah administration.';
             throw new RuntimeException('No active Shehrullah year');
         }
+        $exceptionFailure = 'Could not read kl_shehrullah_exceptions. Check the table, columns and database permissions.';
         $lookup = $jamaatDb->prepare(
-            'SELECT 1 FROM shehrullah_exceptions WHERE sabeel_no = ? AND `year` = ? AND is_active = 1 LIMIT 1'
+            'SELECT 1 FROM kl_shehrullah_exceptions WHERE sabeel_no = ? AND `year` = ? AND is_active = 1 LIMIT 1'
         );
         $lookup->execute([$selectedSabeel, $exceptionYear]);
         $hasException = (bool) $lookup->fetchColumn();
         $showGrant = $canGrantException && !$hasException && $errorMessage === null;
         if ($grantRequested && $showGrant) {
+            $exceptionFailure = 'Could not save the exception. Check the PHP error log for the grant failure.';
             $reason = is_string($_POST['reason'] ?? null) ? trim($_POST['reason']) : '';
             if (($_POST['year'] ?? null) !== (string) $exceptionYear) {
                 $errorMessage = 'The Shehrullah year changed. Review the statement and try again.';
@@ -553,7 +563,7 @@ if ($totalDue !== null && $totalDue > 0.0) {
                 $errorMessage = 'Enter a reason of up to 1,000 characters.';
             } else {
                 $insert = $jamaatDb->prepare(
-                    'INSERT INTO shehrullah_exceptions (sabeel_no, `year`, granted_by, reason) VALUES (?, ?, ?, ?)'
+                    'INSERT INTO kl_shehrullah_exceptions (sabeel_no, `year`, granted_by, reason) VALUES (?, ?, ?, ?)'
                 );
                 try {
                     $insert->execute([$selectedSabeel, $exceptionYear, $loggedInEmail, $reason]);
@@ -570,7 +580,9 @@ if ($totalDue !== null && $totalDue > 0.0) {
     } catch (Throwable $e) {
         error_log('[jamaat] Exception check or grant failed: ' . $e->getMessage());
         $showGrant = false;
-        $errorMessage ??= 'Could not verify Shehrullah exception status. Please reload the statement.';
+        $errorMessage ??= $canGrantException
+            ? $exceptionFailure . ($e instanceof PDOException ? ' SQLSTATE ' . $e->getCode() : '')
+            : 'Shehrullah exception status is unavailable. Please contact the Jamaat office.';
     }
 } elseif ($grantRequested && $errorMessage === null) {
     $errorMessage = 'No exception was granted. A statement with outstanding dues is required.';
