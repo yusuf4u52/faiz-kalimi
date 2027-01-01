@@ -258,6 +258,44 @@ CSS;
     <?php
 }
 
+function jamaat_topbar(string $loggedInEmail, bool $isAdmin, bool $canGrantException, bool $management = false): void
+{
+    ?>
+<header class="jamaat-topbar">
+    <div class="container py-3">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+            <div>
+                <p class="jamaat-eyebrow mb-1">Kalimi Mohallah &middot; Poona</p>
+                <h1 class="h4 text-white mb-0"><?= $management ? 'Shehrullah Exceptions' : 'Jamaat Sabeel Statement' ?></h1>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2 gap-sm-3">
+                <span class="jamaat-user small">
+                    <i class="bi bi-person-circle me-1" aria-hidden="true"></i><?= e($loggedInEmail) ?>
+                </span>
+                <?php if ($canGrantException): ?>
+                    <a class="btn btn-sm btn-outline-light" href="<?= $management ? 'index.php' : '?view=exceptions' ?>"><?= $management ? 'Sabeel Statement' : 'Manage Exceptions' ?></a>
+                <?php endif; ?>
+                <?php if ($isAdmin): ?>
+                    <span class="badge badge-soft">Admin</span>
+                <?php endif; ?>
+                <a class="btn btn-sm btn-outline-light" href="/fmb/users/logout.php">Sign out</a>
+            </div>
+        </div>
+    </div>
+</header>
+    <?php
+}
+
+function jamaat_revoke(PDO $jamaatDb, string $loggedInEmail, string $id, string $selectedSabeel, int $exceptionYear): bool
+{
+    $revoke = $jamaatDb->prepare(
+        'UPDATE kl_shehrullah_exceptions SET is_active = 0, revoked_by = ?, revoked_at = NOW()
+         WHERE id = ? AND sabeel_no = ? AND `year` = ? AND is_active = 1'
+    );
+    $revoke->execute([$loggedInEmail, $id, $selectedSabeel, $exceptionYear]);
+    return $revoke->rowCount() === 1;
+}
+
 function jamaat_render_footer(): void
 {
     ?>
@@ -426,6 +464,17 @@ foreach ($config['access']['exception_emails'] ?? [] as $email) {
     }
 }
 
+$_SESSION['jamaat_csrf_token'] ??= bin2hex(random_bytes(32));
+$csrfToken = $_SESSION['jamaat_csrf_token'];
+if (($_GET['view'] ?? '') === 'exceptions') {
+    if (!$canGrantException) {
+        http_response_code(403);
+        exit('You do not have permission to manage exceptions.');
+    }
+    require __DIR__ . '/exceptions.php';
+    exit;
+}
+
 // The Sabeel that belongs to the signed-in user, matched on the thalilist
 // Email_ID/SEmail_ID columns. No Active/hardstop filter: a stopped Sabeel can
 // still have dues worth showing.
@@ -467,9 +516,6 @@ if ($isAdmin) {
 } else {
     $selectedSabeel = $ownSabeelNos[0] ?? null;
 }
-
-$_SESSION['jamaat_csrf_token'] ??= bin2hex(random_bytes(32));
-$csrfToken = $_SESSION['jamaat_csrf_token'];
 
 $refreshRequested = $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'refresh';
 $grantRequested = $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'grant_exception';
@@ -584,11 +630,7 @@ if ($totalDue !== null && ($totalDue > 0.0 || $canGrantException)) {
             } else {
                 $exceptionFailure = 'Could not revoke the exception. Check the PHP error log.';
                 // Bind the update to the exact approval shown in the confirmation dialog.
-                $revoke = $jamaatDb->prepare(
-                    'UPDATE kl_shehrullah_exceptions SET is_active = 0, revoked_by = ?, revoked_at = NOW()
-                     WHERE id = ? AND sabeel_no = ? AND `year` = ? AND is_active = 1'
-                );
-                $revoke->execute([$loggedInEmail, $activeException['id'], $selectedSabeel, $exceptionYear]);
+                jamaat_revoke($jamaatDb, $loggedInEmail, (string) $activeException['id'], $selectedSabeel, $exceptionYear);
                 header('Location: ?sabeel_no=' . rawurlencode($selectedSabeel), true, 303);
                 exit;
             }
@@ -641,25 +683,7 @@ jamaat_render_head(
     'jamaat-app'
 );
 ?>
-<header class="jamaat-topbar">
-    <div class="container py-3">
-        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
-            <div>
-                <p class="jamaat-eyebrow mb-1">Kalimi Mohallah &middot; Poona</p>
-                <h1 class="h4 text-white mb-0">Jamaat Sabeel Statement</h1>
-            </div>
-            <div class="d-flex flex-wrap align-items-center gap-2 gap-sm-3">
-                <span class="jamaat-user small">
-                    <i class="bi bi-person-circle me-1" aria-hidden="true"></i><?= e($loggedInEmail) ?>
-                </span>
-                <?php if ($isAdmin): ?>
-                    <span class="badge text-bg-warning">Admin</span>
-                <?php endif; ?>
-                <a class="btn btn-sm btn-outline-light" href="/fmb/users/logout.php">Sign out</a>
-            </div>
-        </div>
-    </div>
-</header>
+<?php jamaat_topbar($loggedInEmail, $isAdmin, $canGrantException); ?>
 
 <main class="jamaat-main container py-4 py-md-5">
     <?php if (($_GET['shehrullah'] ?? '') === 'blocked'): ?>
