@@ -62,6 +62,9 @@ return [
     // user sees their own Sabeel statement; only emails in this list can
     // search any Sabeel. Log in via /fmb/index.php first if needed.
     'access' => [
+        'exception_emails' => [
+            'yusuf4u52@gmail.com',
+        ],
         'allowed_emails' => [
             'yusuf4u52@gmail.com',
         ],

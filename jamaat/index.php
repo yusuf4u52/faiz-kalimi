@@ -398,6 +398,7 @@ try {
 }
 
 $isAdmin = in_array($loggedInEmail, $adminEmails, true);
+$canGrantException = in_array($loggedInEmail, $config['access']['exception_emails'] ?? [], true);
 
 // The Sabeel that belongs to the signed-in user, matched on the thalilist
 // Email_ID/SEmail_ID columns. No Active/hardstop filter: a stopped Sabeel can
@@ -513,7 +514,10 @@ if ($selectedSabeel !== null) {
 // time and responds with an error if the form is accessed too early.
 $shehrullahFormUrl = null;
 $shehrullahHoldReason = 'The Sherullah form becomes available once all dues are clear.';
-if ($viewedReport !== null && $selectedSabeel !== null && SabeelReportRenderer::totalDue($viewedReport) <= 0.0) {
+$totalDue = $viewedReport !== null && $selectedSabeel !== null
+    ? SabeelReportRenderer::totalDue($viewedReport)
+    : null;
+if ($totalDue !== null && $totalDue <= 0.0) {
     $pass = ShehrullahAccess::makePass($config, $selectedSabeel, session_id());
     if ($pass !== null) {
         $shehrullahFormUrl = '/shehrullah/index.php?t=' . rawurlencode($pass);
@@ -632,6 +636,11 @@ jamaat_render_head(
                                 <i class="bi bi-form-check me-1" aria-hidden="true"></i>Fill Sherullah Form
                             </button>
                         </span>
+                    <?php endif; ?>
+                    <?php if ($canGrantException && $totalDue !== null && $totalDue > 0.0): ?>
+                        <button type="button" class="btn btn-success" id="grantExceptionButton" disabled>
+                            <i class="bi bi-shield-check me-1" aria-hidden="true"></i>Grant Exception
+                        </button>
                     <?php endif; ?>
                     <?php if ($reportHtml !== null): ?>
                         <button type="button" class="btn btn-outline-secondary" id="printButton">
