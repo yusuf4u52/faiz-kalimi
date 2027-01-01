@@ -2,7 +2,11 @@
 
 $en_sabeel = getAppData('arg1');
 $sabeel = do_decrypt($en_sabeel);
-shehrullah_assert_sabeel_allowed(trim((string) $sabeel));
+// The admin app shows this view too. It has its own login and role check, and
+// does not load the member pass check (see _framework.php).
+if (CURRENT_DIR !== 'admin') {
+    shehrullah_assert_sabeel_allowed(trim((string) $sabeel));
+}
 
 $sabeel_data = get_thaalilist_data($sabeel);
 if (is_null($sabeel_data)) {
