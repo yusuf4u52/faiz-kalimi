@@ -21,6 +21,8 @@ final class ShehrullahAccess
 
     private static bool $dbChecked = false;
     private static ?int $dbStartsAt = null;
+    /** @var list<string> */
+    private static array $dbEarlyAccessSabeels = [];
 
     /** @param array<string, mixed> $config */
     public static function secret(array $config): ?string
@@ -58,19 +60,51 @@ final class ShehrullahAccess
     }
 
     /**
-     * Opening time set in Shehrullah admin for the current Hijri year
-     * (`kl_shehrullah_config.form_starts_at`, IST), or null when unset (fail
-     * closed).
+     * Parse a comma, space, semicolon or newline separated list of Sabeel
+     * numbers into a unique list of numeric strings.
+     *
+     * @return list<string>
      */
-    public static function formStartsAt(): ?int
+    public static function parseSabeelList(string $raw): array
+    {
+        $raw = trim($raw);
+        if ($raw === '') {
+            return [];
+        }
+
+        $parts = preg_split('/[\s,;]+/', $raw, -1, PREG_SPLIT_NO_EMPTY);
+        if ($parts === false) {
+            return [];
+        }
+
+        $seen = [];
+        $sabeels = [];
+        foreach ($parts as $part) {
+            if (!ctype_digit($part)) {
+                continue;
+            }
+            if (!isset($seen[$part])) {
+                $seen[$part] = true;
+                $sabeels[] = $part;
+            }
+        }
+
+        return $sabeels;
+    }
+
+    /**
+     * Load the active year's opening datetime and early-access Sabeel list
+     * from `kl_shehrullah_config` once per request.
+     */
+    private static function loadDbConfig(): void
     {
         if (self::$dbChecked) {
-            return self::$dbStartsAt;
+            return;
         }
         self::$dbChecked = true;
 
         if (!defined('DB_HOST') || !defined('DB_NAME') || !defined('DB_USER')) {
-            return null;
+            return;
         }
 
         try {
@@ -80,18 +114,70 @@ final class ShehrullahAccess
                 defined('DB_PASS') ? DB_PASS : ''
             );
             $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
-            $stmt = $pdo->query(
-                'SELECT form_starts_at FROM kl_shehrullah_config '
-                . 'WHERE start_eng_date < NOW() ORDER BY start_eng_date DESC LIMIT 1'
-            );
-            $value = $stmt !== false ? $stmt->fetchColumn() : false;
-            self::$dbStartsAt = is_string($value) ? self::parseIstDateTime($value) : null;
+            try {
+                $stmt = $pdo->query(
+                    'SELECT form_starts_at, early_access_sabeels FROM kl_shehrullah_config '
+                    . 'WHERE start_eng_date < NOW() ORDER BY start_eng_date DESC LIMIT 1'
+                );
+                $row = $stmt !== false ? $stmt->fetch(\PDO::FETCH_ASSOC) : false;
+            } catch (\Throwable $columnError) {
+                // Databases not yet migrated to early_access_sabeels.
+                $stmt = $pdo->query(
+                    'SELECT form_starts_at FROM kl_shehrullah_config '
+                    . 'WHERE start_eng_date < NOW() ORDER BY start_eng_date DESC LIMIT 1'
+                );
+                $row = $stmt !== false ? $stmt->fetch(\PDO::FETCH_ASSOC) : false;
+            }
+
+            if (is_array($row)) {
+                $startsAt = $row['form_starts_at'] ?? '';
+                self::$dbStartsAt = is_string($startsAt) ? self::parseIstDateTime($startsAt) : null;
+                $earlyAccess = $row['early_access_sabeels'] ?? '';
+                self::$dbEarlyAccessSabeels = is_string($earlyAccess) ? self::parseSabeelList($earlyAccess) : [];
+            }
         } catch (\Throwable $e) {
-            error_log('[ShehrullahAccess] Could not read form_starts_at: ' . $e->getMessage());
+            error_log('[ShehrullahAccess] Could not read Shehrullah config: ' . $e->getMessage());
             self::$dbStartsAt = null;
+            self::$dbEarlyAccessSabeels = [];
         }
+    }
+
+    /**
+     * Opening time set in Shehrullah admin for the current Hijri year
+     * (`kl_shehrullah_config.form_starts_at`, IST), or null when unset (fail
+     * closed).
+     */
+    public static function formStartsAt(): ?int
+    {
+        self::loadDbConfig();
 
         return self::$dbStartsAt;
+    }
+
+    public static function isEarlyAccessSabeel(string $sabeel): bool
+    {
+        $sabeel = trim($sabeel);
+        if ($sabeel === '') {
+            return false;
+        }
+
+        self::loadDbConfig();
+
+        return in_array($sabeel, self::$dbEarlyAccessSabeels, true);
+    }
+
+    /**
+     * Whether the form may be accessed at this time for the given Sabeel.
+     * The allowlist only bypasses the opening datetime; pass, session and
+     * Sabeel-ownership checks are still required by the caller.
+     */
+    public static function canAccessForm(?string $sabeel = null, ?int $now = null): bool
+    {
+        if (self::isFormOpen($now)) {
+            return true;
+        }
+
+        return $sabeel !== null && self::isEarlyAccessSabeel($sabeel);
     }
 
     public static function formStartsAtLabel(): ?string

@@ -1,4 +1,8 @@
 <?php
+require_once __DIR__ . '/../../../jamaat/src/ShehrullahAccess.php';
+
+use JamaatReport\ShehrullahAccess;
+
 if( !is_user_a(SUPER_ADMIN) ) {
     do_redirect_with_message('/home' , 'Redirected as tried to access unauthorized area.');
 }
@@ -75,6 +79,23 @@ function show_input_year()
                         <input type='datetime-local' class='form-control' name='form_starts_at' id='form_starts_at'
                             value="<?= htmlspecialchars($form_starts_at_value, ENT_QUOTES, 'UTF-8') ?>" />
                         <div class="form-text">When members may open the Sherullah form (IST). Leave blank to use the fallback in jamaat/config/config.php.</div>
+                    </div>
+                </div>
+                <div class="mb-3 row">
+                    <label for="early_access_sabeels" class="col-4 form-label">Early Access Sabeel Nos.</label>
+                    <div class="col-8">
+                        <?php
+                        $early_access_value = '';
+                        if (!empty($hijri_data->early_access_sabeels)) {
+                            $early_access_value = implode(
+                                "\n",
+                                ShehrullahAccess::parseSabeelList((string) $hijri_data->early_access_sabeels)
+                            );
+                        }
+                        ?>
+                        <textarea class="form-control" name="early_access_sabeels" id="early_access_sabeels" rows="4"
+                            placeholder="One Sabeel number per line or comma-separated"><?= htmlspecialchars($early_access_value, ENT_QUOTES, 'UTF-8') ?></textarea>
+                        <div class="form-text">These Sabeel numbers may fill the form before the opening time above. One per line or comma-separated. They still need a valid Sabeel statement pass.</div>
                     </div>
                 </div>
                 <div class="mb-3 row">
@@ -198,6 +219,7 @@ function __display_hijri_list($data)
         'year' => 'Hijri Year',
         'start_eng_date' => 'Start Date (English)',
         '__show_form_starts_at' => 'Form Opens At (IST)',
+        '__show_early_access_sabeels' => 'Early Access Sabeel Nos.',
         '__show_link2markaz_list' => 'Action'
     ]);
     // util_show_data_table($records, [
@@ -214,6 +236,14 @@ function __show_form_starts_at($row, $index)
     $value = trim((string) ($row->form_starts_at ?? ''));
 
     return $value !== '' ? htmlspecialchars($value, ENT_QUOTES, 'UTF-8') . ' IST' : '';
+}
+
+function __show_early_access_sabeels($row, $index)
+{
+    $value = (string) ($row->early_access_sabeels ?? '');
+    $sabeels = ShehrullahAccess::parseSabeelList($value);
+
+    return $sabeels !== [] ? htmlspecialchars(implode(', ', $sabeels), ENT_QUOTES, 'UTF-8') : '';
 }
 
 function __show_link2markaz_list($row, $index)
@@ -254,6 +284,23 @@ function _handle_add_year_data()
         $form_starts_at = $dt->format('Y-m-d H:i:s');
     }
 
+    $early_access_raw = trim((string) ($_POST['early_access_sabeels'] ?? ''));
+    $early_access_list = [];
+    if ($early_access_raw !== '') {
+        $parts = preg_split('/[\s,;]+/', $early_access_raw, -1, PREG_SPLIT_NO_EMPTY);
+        $seen = [];
+        foreach ($parts ?: [] as $part) {
+            if (!ctype_digit($part)) {
+                do_redirect_with_message('/years', 'Invalid Early Access Sabeel number: ' . $part);
+            }
+            if (!isset($seen[$part])) {
+                $seen[$part] = true;
+                $early_access_list[] = $part;
+            }
+        }
+    }
+    $early_access_sabeels = implode(',', $early_access_list);
+
     $msg = 'Year data added successfully!';
     $result = add_markaz_hub_data(
         $year,
@@ -272,7 +319,8 @@ function _handle_add_year_data()
         $chair,
         $parking,
         $pirsa,
-        $form_starts_at
+        $form_starts_at,
+        $early_access_sabeels
     );
     if (!is_null($result)) {
         $msg = 'Failed with error: ' . $result;

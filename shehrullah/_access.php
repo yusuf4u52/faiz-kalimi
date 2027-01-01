@@ -7,7 +7,9 @@
  * statement shows all dues paid up. This file verifies that pass against the
  * shared secret in jamaat/config/config.php, binds it to the current PHP
  * session (so a copied link cannot be used in another browser), and enforces
- * the prescribed form opening datetime (IST) set in Shehrullah admin.
+ * the prescribed form opening datetime (IST) set in Shehrullah admin. Sabeel
+ * numbers in the admin early-access list may enter before that opening time,
+ * but still require a valid pass/session.
  */
 
 require_once __DIR__ . '/../jamaat/src/ShehrullahAccess.php';
@@ -80,14 +82,13 @@ function shehrullah_deny_access(): void
  */
 function shehrullah_enforce_access(): void
 {
-    if (!ShehrullahAccess::isFormOpen()) {
-        shehrullah_form_not_open();
-    }
-
     $token = isset($_GET['t']) && is_string($_GET['t']) ? $_GET['t'] : '';
     if ($token !== '') {
         $sabeel = ShehrullahAccess::verifyPass(shehrullah_config(), $token, session_id());
         if ($sabeel !== null) {
+            if (!ShehrullahAccess::canAccessForm($sabeel)) {
+                shehrullah_form_not_open();
+            }
             $_SESSION['shehrullah_access'] = ShehrullahAccess::newSessionGrant($sabeel);
             header('Location: /shehrullah/input-attendees/' . base64_encode($sabeel));
             exit;
@@ -99,7 +100,14 @@ function shehrullah_enforce_access(): void
         && ctype_digit((string) ($access['sabeel'] ?? ''))
         && (int) ($access['expires'] ?? 0) > time()
     ) {
-        return;
+        if (ShehrullahAccess::canAccessForm((string) $access['sabeel'])) {
+            return;
+        }
+        shehrullah_form_not_open();
+    }
+
+    if (!ShehrullahAccess::isFormOpen()) {
+        shehrullah_form_not_open();
     }
 
     shehrullah_deny_access();
@@ -111,15 +119,15 @@ function shehrullah_enforce_access(): void
  */
 function shehrullah_assert_sabeel_allowed(string $sabeel): void
 {
-    if (!ShehrullahAccess::isFormOpen()) {
-        shehrullah_form_not_open();
-    }
-
     $access = $_SESSION['shehrullah_access'] ?? null;
     if (!is_array($access)
         || (string) ($access['sabeel'] ?? '') !== $sabeel
         || (int) ($access['expires'] ?? 0) <= time()
     ) {
         shehrullah_deny_access();
+    }
+
+    if (!ShehrullahAccess::canAccessForm($sabeel)) {
+        shehrullah_form_not_open();
     }
 }

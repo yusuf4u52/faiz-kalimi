@@ -73,6 +73,22 @@ function ensure_form_starts_at_column()
     return $alter->success;
 }
 
+/**
+ * Make sure the early-access Sabeel allowlist column exists (see
+ * shehrullah/sql/add_early_access_sabeels.sql). Safe to call on every save.
+ */
+function ensure_early_access_sabeels_column()
+{
+    $check = run_statement("SHOW COLUMNS FROM kl_shehrullah_config LIKE 'early_access_sabeels'");
+    if ($check->success && $check->count > 0) {
+        return true;
+    }
+
+    $alter = run_statement("ALTER TABLE kl_shehrullah_config ADD COLUMN early_access_sabeels TEXT NULL");
+
+    return $alter->success;
+}
+
 function add_markaz_hub_data(
     $year,
     $start_eng_date,
@@ -90,17 +106,60 @@ function add_markaz_hub_data(
     $chair,
     $parking,
     $pirsu,
-    $form_starts_at = ''
+    $form_starts_at = '',
+    $early_access_sabeels = ''
 ) {
     if (!ensure_form_starts_at_column()) {
         return 'Could not prepare the form_starts_at column in kl_shehrullah_config.';
     }
+    if (!ensure_early_access_sabeels_column()) {
+        return 'Could not prepare the early_access_sabeels column in kl_shehrullah_config.';
+    }
 
     // $form_starts_at is an IST wall-clock 'Y-m-d H:i:s' string, or '' when
     // no opening time is scheduled (gate stays closed).
-    $query = 'INSERT INTO kl_shehrullah_config (year, start_eng_date, full_niyaz, half_niyaz, family_niyaz, per_kid_niyaz,zero_hub_age, half_hub_age,sehori, iftar, zabihat, fateha, khajoor, chair, parking, pirsu, form_starts_at)
-    values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE start_eng_date=?,full_niyaz=?, half_niyaz=?, family_niyaz=?, per_kid_niyaz=?,zero_hub_age=?, half_hub_age=?,sehori=?, iftar=?, zabihat=?, fateha=?, khajoor=?, chair=?, parking=?, pirsu=?, form_starts_at=?;';
-    $result = run_statement($query, $year, $start_eng_date, $full_niyaz, $half_niyaz, $family_niyaz, $per_kid_niyaz, $zero_hub_age, $half_hub_age, $sehori, $iftar, $zabihat, $fateha, $khajoor, $chair, $parking, $pirsu, $form_starts_at, $start_eng_date, $full_niyaz, $half_niyaz, $family_niyaz, $per_kid_niyaz, $zero_hub_age, $half_hub_age, $sehori, $iftar, $zabihat, $fateha, $khajoor, $chair, $parking, $pirsu, $form_starts_at);
+    // $early_access_sabeels is a normalized comma-separated list of Sabeel
+    // numbers allowed in before that opening time.
+    $query = 'INSERT INTO kl_shehrullah_config (year, start_eng_date, full_niyaz, half_niyaz, family_niyaz, per_kid_niyaz,zero_hub_age, half_hub_age,sehori, iftar, zabihat, fateha, khajoor, chair, parking, pirsu, form_starts_at, early_access_sabeels)
+    values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE start_eng_date=?,full_niyaz=?, half_niyaz=?, family_niyaz=?, per_kid_niyaz=?,zero_hub_age=?, half_hub_age=?,sehori=?, iftar=?, zabihat=?, fateha=?, khajoor=?, chair=?, parking=?, pirsu=?, form_starts_at=?, early_access_sabeels=?;';
+    $result = run_statement(
+        $query,
+        $year,
+        $start_eng_date,
+        $full_niyaz,
+        $half_niyaz,
+        $family_niyaz,
+        $per_kid_niyaz,
+        $zero_hub_age,
+        $half_hub_age,
+        $sehori,
+        $iftar,
+        $zabihat,
+        $fateha,
+        $khajoor,
+        $chair,
+        $parking,
+        $pirsu,
+        $form_starts_at,
+        $early_access_sabeels,
+        $start_eng_date,
+        $full_niyaz,
+        $half_niyaz,
+        $family_niyaz,
+        $per_kid_niyaz,
+        $zero_hub_age,
+        $half_hub_age,
+        $sehori,
+        $iftar,
+        $zabihat,
+        $fateha,
+        $khajoor,
+        $chair,
+        $parking,
+        $pirsu,
+        $form_starts_at,
+        $early_access_sabeels
+    );
     return $result->success ? null : $result->message;
 }
 
