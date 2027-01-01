@@ -14,4 +14,50 @@
     DEFINE('DB_PASS', '');
     DEFINE('SMTP_USER', '');
     DEFINE('SMTP_PASS', '');
+
+    // Apply pending SQL migrations on first web request after a deploy.
+    // Skipped for CLI so scripts like jamaat/scripts/migrate.php still report
+    // migrations themselves, and for PHP versions DatabaseMigrator can't run on.
+    if (PHP_SAPI !== 'cli' && PHP_VERSION_ID >= 70400) {
+        (static function (): void {
+            $cacheFile = __DIR__ . '/../../jamaat/cache/migrations.fingerprint';
+            $fingerprint = null;
+            try {
+                $files = glob(__DIR__ . '/../../jamaat/migrations/*.sql');
+                if ($files !== false) {
+                    sort($files, SORT_STRING);
+                    $parts = [];
+                    foreach ($files as $file) {
+                        $parts[] = basename($file) . ':' . @filemtime($file);
+                    }
+                    $fingerprint = hash('sha256', implode('|', $parts));
+                    if (is_file($cacheFile) && trim((string) @file_get_contents($cacheFile)) === $fingerprint) {
+                        return;
+                    }
+                }
+            } catch (\Throwable $e) {
+                // Fall through to the database check.
+            }
+
+            try {
+                require_once __DIR__ . '/../vendor/autoload.php';
+                $db = new \PDO(
+                    'mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4',
+                    DB_USER,
+                    DB_PASS,
+                    [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
+                );
+                \JamaatReport\DatabaseMigrator::runOnce($db);
+                if ($fingerprint !== null) {
+                    $cacheDir = dirname($cacheFile);
+                    if (!is_dir($cacheDir)) {
+                        @mkdir($cacheDir, 0775, true);
+                    }
+                    @file_put_contents($cacheFile, $fingerprint, LOCK_EX);
+                }
+            } catch (\Throwable $e) {
+                error_log('[connection] Schema migration failed: ' . $e->getMessage());
+            }
+        })();
+    }
 ?>
