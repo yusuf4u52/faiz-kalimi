@@ -71,6 +71,7 @@ function show_input_user()
                     <label for="full_niyaz" class="col-4 form-label">Password</label>
                     <div class="col-8">
                         <?php if ($itsid > 0) { ?>
+                            <input type='hidden' name='passwd' value="<?= $user_data->passwd ?>" />
                             <input type='text' class='form-control' name='passwd_new' />
                         <?php } else { ?>
                             <input type='text' class='form-control' name='passwd' required />
@@ -147,10 +148,12 @@ function _handle_add_user()
     if ($req_itsid > 0) {
         $itsid = $_POST['itsid'];
         $name = $_POST['name'];
+        $passwd = $_POST['passwd'];
         $roles = $_POST['roles'];
-        $passwd_new = $_POST['passwd_new'] ?? '';
-        // Blank means "keep the current password".
-        $passwd = strlen(trim($passwd_new)) > 0 ? $passwd_new : null;
+        $passwd_new = $_POST['passwd_new'];
+        if (strlen(trim($passwd_new)) > 0) {
+            $passwd = $passwd_new;
+        }
     } else {
         $itsid = $_POST['itsid'];
         $name = $_POST['name'];

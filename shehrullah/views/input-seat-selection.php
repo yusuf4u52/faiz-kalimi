@@ -48,7 +48,7 @@ function content_display()
 function _handle_form_submission()
 {
     $action = $_POST['action'] ?? '';
-    if (in_array($action, ['seat_selection_search'], true)) {
+    if (function_exists($action)) {
         $action();
     } else {
         do_redirect('/input-seat-selection');

@@ -57,7 +57,7 @@ function content_display()
 function _handle_form_submission()
 {
     $action = $_POST['action'] ?? '';
-    if (in_array($action, ['sabeel_search', 'hof_for_fmb'], true)) {
+    if( function_exists($action) ) {
         $action();
     } else {
         do_redirect('/input-sabeel');

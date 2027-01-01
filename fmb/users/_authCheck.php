@@ -65,8 +65,6 @@ $rights = [
         "/fmb/users/uploadsector.php",
         "/fmb/users/uploadmembers.php",
         "/fmb/sms/index.php",
-        "/fmb/sms/send.php",
-        "/fmb/sms/_getBalance.php",
         // The following were reachable by anyone before this file's missing
         // `exit;` bug was fixed (see the big comment below) — they were
         // never actually enforced. Added here now that enforcement works,

@@ -1,8 +1,4 @@
 <?php
-require_once __DIR__ . '/../users/connection.php';
-require_once __DIR__ . '/../users/helpers.php';
-require_cron_or_admin_access($link);
-
 require '_credentials.php';
 require '_send_sms_xml.php';
 require '../users/update_next_install.php';

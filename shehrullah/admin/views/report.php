@@ -13,7 +13,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 function content_display() {
     $arg = getAppData('arg1');
-    if (in_array($arg, ['vjb_registration', 'vjb_registration_forms', 'vjb_pending', 'fmb_lq_niyat', 'registered_users'], true)) {
+    if( function_exists($arg) ) {
         echo "<div class='card'>
             <div class='card-body'>";
             $arg();

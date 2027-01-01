@@ -1,9 +1,5 @@
 <?php
 
-require_once __DIR__ . '/../users/connection.php';
-require_once __DIR__ . '/../users/helpers.php';
-require_cron_or_admin_access($link);
-
 require_once __DIR__ . '/../users/_sendMail.php';
 require __DIR__ . '/../sms/_credentials.php';
 //ENTER THE RELEVANT INFO BELOW

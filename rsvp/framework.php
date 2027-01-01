@@ -208,11 +208,7 @@ function run_statement($query, ...$args)
     return $resultData;
 }
 
-/**
- * Run one statement. Values go in $params and are bound to the ? marks in
- * $sql; never put request data in $sql itself.
- */
-function execute_query($sql, $update = false, $params = [])
+function execute_query($sql, $update = false, $multi = false)
 {
     global $link;
     $resp = json_decode('{}');
@@ -221,48 +217,43 @@ function execute_query($sql, $update = false, $params = [])
     $resp->count = 0;
 
     try {
-        $stmt = mysqli_prepare($link, $sql);
-        if ($stmt === false) {
-            throw new Exception(mysqli_error($link));
-        }
-        if (count($params) > 0) {
-            $values = array_map('strval', array_values($params));
-            mysqli_stmt_bind_param($stmt, str_repeat('s', count($values)), ...$values);
-        }
-        if (!mysqli_stmt_execute($stmt)) {
-            throw new Exception(mysqli_stmt_error($stmt));
-        }
+        //code...
 
-        if ($update) {
-            $resp->count = mysqli_stmt_affected_rows($stmt);
+        $result = $multi ? mysqli_multi_query($link, $sql) : mysqli_query($link, $sql);
+
+        if( is_bool($result) ) {
+            $resp->count = mysqli_affected_rows($link);
         } else {
-            $result = mysqli_stmt_get_result($stmt);
-            // Prepared statements return native ints; views compare strings.
-            foreach ($result->fetch_all(MYSQLI_ASSOC) as $row) {
-                $resp->data[] = array_map(fn($value) => is_null($value) ? null : (string) $value, $row);
+            if (($count = $result->num_rows) > 0) {
+                $resp->data = $result->fetch_all(MYSQLI_ASSOC);
+                $resp->count = $count;
             }
-            $resp->count = count($resp->data);
+            // Free result set
             $result->free_result();
         }
-        mysqli_stmt_close($stmt);
-
+        
         $resp->success = true;
 
-    } catch (Exception $th) {
-        $resp->error = $th->getMessage();
+    } catch (exception $th) {
+        $resp->error = mysqli_error($link);
     }
 
     return $resp;
 }
 
-function fetch_data($sql, $params = [])
+function fetch_data($sql)
 {
-    return execute_query($sql, false, $params);
+    return execute_query($sql, false, false);
 }
 
-function change_data($sql, $params = [])
+function change_data($sql)
 {
-    return execute_query($sql, true, $params);
+    return execute_query($sql, true, false);
+}
+
+function change_multi_data($sql)
+{
+    return execute_query($sql, true, true);
 }
 
 function is_record_found($result)

@@ -7,9 +7,9 @@ $hof_id = $_POST['hof_id'];
 $action = $_POST['action'];
 
 if ($action === 'delete') {
-    $deleted = delete_member($its_id, $hof_id, $miqaat_id);
+    delete_member($its_id, $miqaat_id);
 
-    setSessionData(TRANSIT_DATA, $deleted ? "Deleted successfully" : "Only mehman can be deleted.");
+    setSessionData(TRANSIT_DATA, "Deleted successfully");
     auto_post_redirect('search_sabeel', [
         'hof_id' => $hof_id,
         'miqaat_id' => $miqaat_id

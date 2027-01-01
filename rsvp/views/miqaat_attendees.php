@@ -2,8 +2,8 @@
 
 function get_attendees_details($id)
 {
-    $query =  query_for_miqaat_count() . ' WHERE m.id = ?';
-    return fetch_data($query, [$id]);
+    $query =  query_for_miqaat_count() . ' WHERE m.id = ' . $id; 
+    return fetch_data($query);
 }
 
 
