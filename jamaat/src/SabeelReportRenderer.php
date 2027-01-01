@@ -121,7 +121,7 @@ final class SabeelReportRenderer
         $fiscalYearLabel = $this->esc($fiscalYearLabel);
         $sabeelNo = $this->esc($report['sabeelNo']);
         $itsNo = $this->esc($report['itsNo']);
-        $hofName = $this->esc($hof['fullname'] ?? '');
+        $hofName = $this->esc($report['fullname'] ?? '');
         $sabeelTotal = $this->esc($this->formatOutstanding($report['sabeelTotal']));
         $sabeelTotalTillYearEnd = $this->esc($this->formatOutstanding($report['sabeelTotalTillYearEnd']));
         $faizPreviousDue = $this->esc($this->formatOutstanding($report['faizPreviousDue']));
