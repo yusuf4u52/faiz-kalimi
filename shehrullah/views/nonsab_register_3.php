@@ -59,7 +59,8 @@ function __display_family_list($data)
     util_show_data_table($records, [
         'its_id' => 'ITS ID',
         'full_name' => 'Name',
-        'chair_preference'=>'Chair'
+        'chair_preference'=>'Chair',
+        'pirsa_preference'=>'Pirsa'
     ]);
 }
 

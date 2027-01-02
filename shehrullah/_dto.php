@@ -105,7 +105,6 @@ function add_markaz_hub_data(
     $khajoor,
     $chair,
     $parking,
-    $pirsu,
     $form_starts_at = '',
     $early_access_sabeels = ''
 ) {
@@ -120,8 +119,8 @@ function add_markaz_hub_data(
     // no opening time is scheduled (gate stays closed).
     // $early_access_sabeels is a normalized comma-separated list of Sabeel
     // numbers allowed in before that opening time.
-    $query = 'INSERT INTO kl_shehrullah_config (year, start_eng_date, full_niyaz, half_niyaz, family_niyaz, per_kid_niyaz,zero_hub_age, half_hub_age,sehori, iftar, zabihat, fateha, khajoor, chair, parking, pirsu, form_starts_at, early_access_sabeels)
-    values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE start_eng_date=?,full_niyaz=?, half_niyaz=?, family_niyaz=?, per_kid_niyaz=?,zero_hub_age=?, half_hub_age=?,sehori=?, iftar=?, zabihat=?, fateha=?, khajoor=?, chair=?, parking=?, pirsu=?, form_starts_at=?, early_access_sabeels=?;';
+    $query = 'INSERT INTO kl_shehrullah_config (year, start_eng_date, full_niyaz, half_niyaz, family_niyaz, per_kid_niyaz,zero_hub_age, half_hub_age,sehori, iftar, zabihat, fateha, khajoor, chair, parking, form_starts_at, early_access_sabeels)
+    values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE start_eng_date=?,full_niyaz=?, half_niyaz=?, family_niyaz=?, per_kid_niyaz=?,zero_hub_age=?, half_hub_age=?,sehori=?, iftar=?, zabihat=?, fateha=?, khajoor=?, chair=?, parking=?, form_starts_at=?, early_access_sabeels=?;';
     $result = run_statement(
         $query,
         $year,
@@ -139,7 +138,6 @@ function add_markaz_hub_data(
         $khajoor,
         $chair,
         $parking,
-        $pirsu,
         $form_starts_at,
         $early_access_sabeels,
         $start_eng_date,
@@ -156,7 +154,6 @@ function add_markaz_hub_data(
         $khajoor,
         $chair,
         $parking,
-        $pirsu,
         $form_starts_at,
         $early_access_sabeels
     );
@@ -751,6 +748,7 @@ function get_attendees_data_for_nonsab($hof_id, $hijri_year, $attends = false)
     case when sa.masalla is null then "" else sa.masalla end as masalla, 
     case when sa.attendance_type is null then "Y" else sa.attendance_type end as attendance_type,
     case when sa.chair_preference is null then "N" else sa.chair_preference end as chair_preference,
+    case when sa.pirsa_preference is null then "N" else sa.pirsa_preference end as pirsa_preference,
     m.its_no AS its_id, m.full_name, m.age, m.gender, m.sector, m.subsector, m.mohallah
     FROM jamaat_members m
     LEFT JOIN  kl_shehrullah_attendees sa ON m.its_no = sa.its_id and sa.year = ?
@@ -775,6 +773,7 @@ function get_attendees_data_for($hof_id, $hijri_year, $attends = false)
     case when sa.masalla is null then ? else sa.masalla end as masalla, 
     case when sa.attendance_type is null then ? else sa.attendance_type end as attendance_type,
     case when sa.chair_preference is null then ? else sa.chair_preference end as chair_preference,
+    case when sa.pirsa_preference is null then ? else sa.pirsa_preference end as pirsa_preference,
     m.its_no AS its_id, m.full_name, m.age, m.gender, m.sector, m.subsector, m.mohallah
     FROM jamaat_members m
     LEFT JOIN  kl_shehrullah_attendees sa ON m.its_no = sa.its_id and sa.year = ?
@@ -785,10 +784,10 @@ function get_attendees_data_for($hof_id, $hijri_year, $attends = false)
 
     if ($attends) {
         $query .= ' and sa.attendance_type=? ORDER BY CAST(m.age AS UNSIGNED) DESC;';
-        $result = run_statement($query, '', 'Y', 'N', $hijri_year, $hof_id, 'Y');
+        $result = run_statement($query, '', 'Y', 'N', 'N', $hijri_year, $hof_id, 'Y');
     } else {
         $query .= ' ORDER BY CAST(m.age AS UNSIGNED) DESC;';
-        $result = run_statement($query, '', 'Y', 'N', $hijri_year, $hof_id);
+        $result = run_statement($query, '', 'Y', 'N', 'N', $hijri_year, $hof_id);
     }
 
     if ($result->count > 0) {
@@ -941,13 +940,14 @@ function add_shehrullah_attendees(
     $its_id,
     $hof_id,
     $attendance_type,
-    $chair_preference
+    $chair_preference,
+    $pirsa_preference = 'N'
 ) {
     $query = 'INSERT INTO kl_shehrullah_attendees (its_id, hof_id, year,
-    attendance_type,chair_preference,created) 
-    values(?,?,?,?,?,now()) 
+    attendance_type,chair_preference,pirsa_preference,created) 
+    values(?,?,?,?,?,?,now()) 
     ON DUPLICATE KEY UPDATE attendance_type=?,
-    chair_preference=?,updated=now();';
+    chair_preference=?,pirsa_preference=?,updated=now();';
 
     $result = run_statement(
         $query,
@@ -956,8 +956,10 @@ function add_shehrullah_attendees(
         $year,
         $attendance_type,
         $chair_preference,
+        $pirsa_preference,
         $attendance_type,
-        $chair_preference
+        $chair_preference,
+        $pirsa_preference
     );
     return $result->success ? true : false;
 }
@@ -1053,7 +1055,8 @@ function get_registration_summary($hijri) {
     count(CASE WHEN a.attendance_type = "Y" and i.age < 5 THEN 1 ELSE NULL END) as infant,
     count(CASE WHEN a.attendance_type = "Y" THEN 1 ELSE NULL END) as attendees, 
     count(CASE WHEN a.chair_preference = "Y" THEN 1 ELSE NULL END) as chairs,
-    t.pirsa_count,t.takhmeen, t.zabihat_count
+    count(CASE WHEN a.pirsa_preference = "Y" THEN 1 ELSE NULL END) as pirsa_count,
+    t.takhmeen, t.zabihat_count
     FROM kl_shehrullah_attendees a
     JOIN jamaat_members i ON i.its_no = a.its_id
     JOIN kl_shehrullah_takhmeen t ON t.hof_id = a.hof_id
@@ -1079,8 +1082,9 @@ function get_registration_data($hijri)
     count(CASE WHEN a.attendance_type = "Y" and i.age < 12 and i.age > 4 THEN 1 ELSE NULL END) as kids,
     count(CASE WHEN a.attendance_type = "Y" and i.age < 5 THEN 1 ELSE NULL END) as infant,
     count(CASE WHEN a.attendance_type = "Y" THEN 1 ELSE NULL END) as attendees, 
-    count(CASE WHEN a.chair_preference = "Y" THEN 1 ELSE NULL END) as chairs
-    ,t.pirsa_count,t.takhmeen, t.whatsapp, t.zabihat_count
+    count(CASE WHEN a.chair_preference = "Y" THEN 1 ELSE NULL END) as chairs,
+    count(CASE WHEN a.pirsa_preference = "Y" THEN 1 ELSE NULL END) as pirsa_count
+    ,t.takhmeen, t.whatsapp, t.zabihat_count
     FROM kl_shehrullah_attendees a
     JOIN jamaat_members i ON i.its_no = a.its_id
     JOIN kl_shehrullah_takhmeen t ON t.hof_id = a.hof_id

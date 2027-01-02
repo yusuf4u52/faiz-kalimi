@@ -56,13 +56,12 @@ setAppData('takhmeen_data', $takhmeen_data);
 $form_no = ensure_shehrullah_form_no($hijri_year, $hof_id);
 setAppData('form_no', $form_no);
 
-function calculate_total_niyaz($attendees_data, $shehrullah_data, $pirsa_count)
+function calculate_total_niyaz($attendees_data, $shehrullah_data)
 {
     $family_niyaz = $shehrullah_data->family_niyaz;
     $per_kid_niyaz = $shehrullah_data->per_kid_niyaz;
     $zero_hub_age = $shehrullah_data->zero_hub_age;
     $half_hub_age = $shehrullah_data->half_hub_age;
-    $pirsu_hub = $shehrullah_data->pirsu;
 
     
     $total_niyaz = 0;
@@ -74,10 +73,6 @@ function calculate_total_niyaz($attendees_data, $shehrullah_data, $pirsa_count)
         } else {
             $total_niyaz += $family_niyaz;
         }
-    }
-
-    if( $pirsa_count > 0 ) {
-        $total_niyaz += $pirsu_hub;
     }
 
     return $total_niyaz;    
@@ -107,8 +102,7 @@ function content_display()
     //$attendees_records = get_attendees_data_for($thalidata->ITS_No, $hijri_year, $get_only_attends);
     $shehrullah_data = get_shehrullah_data_for($hijri_year);
 
-    $pirsa_count = $takhmeen_data->pirsa_count;
-    $family_niyaz = calculate_total_niyaz($attendees_records, $shehrullah_data, $pirsa_count);
+    $family_niyaz = calculate_total_niyaz($attendees_records, $shehrullah_data);
     setAppData('family_niyaz', $family_niyaz);
 
     if( $last_year_takhmeen < $family_niyaz ) {
@@ -214,6 +208,7 @@ function content_display()
                     <th style='font-size: 12px'>ITS - NAME</th>
                     <th style='font-size: 12px'>Gender/Age</th>
                     <th style='font-size: 12px'>Chair</th>
+                    <th style='font-size: 12px'>Pirsa</th>
                     <th style='font-size: 12px'>Mohallah</th>
                 </tr>
                 <?php
@@ -230,6 +225,7 @@ function content_display()
                     $gender = substr($gender, 0, 1);
 
                     $chair_preference = $attendees->chair_preference;
+                    $pirsa_preference = $attendees->pirsa_preference ?? 'N';
                     $mohalla = substr($attendees->mohallah ?? "Other", 0, 1);
                     // return "$gender/$age";
 
@@ -238,6 +234,7 @@ function content_display()
                         <td style='font-size: 12px'>$its - $name</td>
                         <td style='font-size: 12px'>$gender/$age</td>
                         <td style='font-size: 12px'>$chair_preference</td>
+                        <td style='font-size: 12px'>$pirsa_preference</td>
                         <td style='font-size: 12px'><b>$mohalla</b></td>                        
                         </tr>";
                 }
@@ -340,11 +337,6 @@ function __display_niyaz_section(...$data)
     $fateha_hub = $markaz_data->fateha;//SHEHRULLAH_CONFIG->CHAIR;
     $fateha_total = $fateha_count * $fateha_hub;
 
-    $pirsa_count = $takhmeen_data->pirsa_count;
-    $pirsa_hub = $markaz_data->pirsu;//SHEHRULLAH_CONFIG->PIRSA;
-    //$pirsa_total = $pirsa_count * $pirsa_hub;
-    $pirsa_selection = $pirsa_count > 0 ? '1' : '0';
-    
     $chair_count = $takhmeen_data->chair_count;
     $chair_hub = $markaz_data->chair;//SHEHRULLAH_CONFIG->CHAIR;
     $chair_total = $chair_count * $chair_hub;
@@ -366,9 +358,6 @@ function __display_niyaz_section(...$data)
         </tr>
         <tr>            
             <th style='font-size: 12px'>Kids Hub</th><td style='font-size: 12px'><i class='mdi mdi-currency-inr'></i>$markaz_data->per_kid_niyaz</td>
-        </tr>
-        <tr>               
-            <th style='font-size: 12px'>Pirsa</th><td style='font-size: 12px'><i class='mdi mdi-currency-inr'></i>$pirsa_hub</td>
         </tr>
         <tr>               
             <th style='font-size: 12px'>Chair</th><td style='font-size: 12px'><i class='mdi mdi-currency-inr'></i>$chair_hub</td>
@@ -399,7 +388,6 @@ function __display_niyaz_section(...$data)
     //         <th style='font-size: 12px'>Khajoor</th><td style='font-size: 12px'><i class='mdi mdi-currency-inr'></i>$khajoor_hub</td><td>&nbsp;</td>
     //     </tr>        
     //     <tr>               
-    //         <th style='font-size: 12px'>Pirsa</th><td style='font-size: 12px'><i class='mdi mdi-currency-inr'></i>$pirsa_hub</td><td style='font-size: 12px'>$pirsa_selection</td>
     //         <th style='font-size: 12px'>Chair</th><td style='font-size: 12px'><i class='mdi mdi-currency-inr'></i>$chair_hub</td><td style='font-size: 12px'>$chair_count</td>
     //     </tr>  
     //     </table>      

@@ -635,7 +635,7 @@ function fmb_lq_niyat() {
     <div class="table-responsive">
         <table class="table table-bordered">
             <thead>
-                <?= util_table_header_row($colLabels) ?>
+                <?php util_table_header_row($colLabels) ?>
             </thead>
             <tbody>
                 <?php util_table_data_rows($records, $colKeys);
@@ -663,9 +663,14 @@ function registered_users() {
         return $chair_preference == 'Y' ? 'Yes' : 'No';
     }
 
+    function __pirsa_preference($row, $index) {
+        $pirsa_preference = $row->pirsa_preference ?? 'N';
+        return $pirsa_preference == 'Y' ? 'Yes' : 'No';
+    }
+
     $hijri_year = get_current_hijri_year();
     
-    $query = 'SELECT DISTINCT i.its_no as its_id, i.full_name, i.age, i.gender, i.misaq, a.chair_preference
+    $query = 'SELECT DISTINCT i.its_no as its_id, i.full_name, i.age, i.gender, i.misaq, a.chair_preference, a.pirsa_preference
               FROM jamaat_members i
               INNER JOIN kl_shehrullah_attendees a ON i.its_no = a.its_id
               WHERE a.year = ? AND a.attendance_type = "Y"
@@ -693,7 +698,8 @@ function registered_users() {
                 'gender' => 'Gender',
                 'age' => 'Age',
                 'misaq' => 'Misaq',
-                '__chair_preference' => 'Chair'
+                '__chair_preference' => 'Chair',
+                '__pirsa_preference' => 'Pirsa'
             ]); ?>
         </div>
             </div>

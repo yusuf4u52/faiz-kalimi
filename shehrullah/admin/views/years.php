@@ -176,12 +176,6 @@ function show_input_year()
                         <input type='text' pattern="^[0-9]{1,8}$" class='form-control' name='parking' value="<?=$hijri_data->parking??''?>" required />
                     </div>
                 </div>
-                <div class="mb-3 row">
-                    <label for="full_niyaz" class="col-4 form-label">Pirsu Hub</label>
-                    <div class="col-8">
-                        <input type='text' pattern="^[0-9]{1,8}$" class='form-control' name='pirsa' value="<?=$hijri_data->pirsu??''?>" required />
-                    </div>
-                </div>
                 <div class="mb-3">
                     <button type="submit" class="btn btn-light">Save</button>
                 </div>
@@ -205,7 +199,7 @@ function show_year_list()
                     <a href="<?= $url ?>/years/0" class="btn btn-light mb-3">Add New</a>
                 </div>
             </div>
-            <?= __display_hijri_list([$hijri_data]) ?>
+            <?php __display_hijri_list([$hijri_data]) ?>
         </div>
     </div>
     <?php
@@ -271,7 +265,6 @@ function _handle_add_year_data()
     $khajoor = $_POST['khajoor'];
     $chair = $_POST['chair'];
     $parking = $_POST['parking'];
-    $pirsa = $_POST['pirsa'];
 
     // datetime-local submits IST wall-clock time; store as 'Y-m-d H:i:s' IST.
     $form_starts_at = trim((string) ($_POST['form_starts_at'] ?? ''));
@@ -318,7 +311,6 @@ function _handle_add_year_data()
         $khajoor,
         $chair,
         $parking,
-        $pirsa,
         $form_starts_at,
         $early_access_sabeels
     );

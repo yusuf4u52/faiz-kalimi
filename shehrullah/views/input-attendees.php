@@ -59,11 +59,27 @@ function _handle_form_submit()
             $markaz_data = (object) ['per_kid_niyaz' => 0, 'zero_hub_age' => 0, 'half_hub_age' => 0, 'family_niyaz' => 0]; //Empty object
         }
 
+        $pirsa_preferences = [];
+        foreach ($attendees_data as $attendees_data_record) {
+            $itsid = $attendees_data_record->its_id;
+            $pirsa_preference = ($_POST["pirsa_preference_for_$itsid"] ?? 'N') === 'Y' ? 'Y' : 'N';
+            $pirsa_preferences[$itsid] = $pirsa_preference;
+            if ($pirsa_preference === 'Y') {
+                $pirsa_count++;
+            }
+        }
+
+        if ($pirsa_count > 2) {
+            $arg1 = getAppData('arg1');
+            do_redirect_with_message('/input-attendees/' . $arg1, 'Maximum 2 Pirsa selections are allowed.');
+        }
+
         foreach ($attendees_data as $attendees_data_record) {
             $itsid = $attendees_data_record->its_id;
 
             $attendance_type = $_POST["attendance_type_for_$itsid"] ?? 'N';
             $chair_preference = $_POST["chair_preference_for_$itsid"] ?? 'N';
+            $pirsa_preference = $pirsa_preferences[$itsid] ?? 'N';
 
             if ($attendance_type === 'Y') {
                 $family_hub += get_hub_for_age($attendees_data_record->age, $markaz_data);
@@ -78,7 +94,8 @@ function _handle_form_submit()
                 $itsid,
                 $hof_id,
                 $attendance_type,
-                $chair_preference
+                $chair_preference,
+                $pirsa_preference
             );
             if (!$success) {
                 setSessionData(TRANSIT_DATA, 'Failed to record data for ' . $itsid);
@@ -86,10 +103,6 @@ function _handle_form_submit()
         }
 
         $whatsapp = $_POST['whatsapp'];
-        $pirsa = $_POST['pirsa'] ?? 'N';
-        if ($pirsa === 'Y') {
-            $pirsa_count = 1;
-        }
 
         // $year,
         // $hof_id,
@@ -133,12 +146,10 @@ function content_display()
     $hof_id = $sabeel_data->ITS_No;
 
     $whatsapp = $sabeel_data->WhatsApp ?? '';
-    $pirsa = 'N';
 
     $takhmeen_data = get_shehrullah_takhmeen_for($hof_id, $hijri_year);
     if( ! is_null($takhmeen_data) ) {
         $whatsapp = $takhmeen_data->whatsapp;
-        $pirsa = $takhmeen_data->pirsa_count > 0 ? 'Y' : 'N';
     }
     ?>
             <div class="card">
@@ -152,12 +163,6 @@ function content_display()
 
                         <div class="row mb-3">
                             <?php __display_family_list([$attendees_data]) ?>
-                        </div>
-                        <div class="mb-3">
-                            <div class="form-check">
-                                <input type="checkbox" class="form-check-input" name="pirsa" value='Y' <?= $pirsa == 'Y' ? 'checked' : '' ?>> 
-                                <label class="form-check-label">Select for Pirsa</label>
-                            </div>
                         </div>
                         <div class="row mb-3">
                             <label for="whatsapp" class="col-4 form-label">Whatsapp Number</label>
@@ -235,6 +240,32 @@ function content_display()
                     }
                 });
             });
+
+            const pirsaCheckboxes = Array.from(document.querySelectorAll('input[name^="pirsa_preference_for_"]'));
+            function enforcePirsaLimit() {
+                const checkedCount = pirsaCheckboxes.filter(function(checkbox) {
+                    return checkbox.checked;
+                }).length;
+
+                pirsaCheckboxes.forEach(function(checkbox) {
+                    if (!checkbox.checked) {
+                        checkbox.disabled = checkedCount >= 2;
+                    }
+                });
+            }
+
+            pirsaCheckboxes.forEach(function(checkbox) {
+                checkbox.addEventListener('change', function() {
+                    const checkedCount = pirsaCheckboxes.filter(function(item) {
+                        return item.checked;
+                    }).length;
+                    if (this.checked && checkedCount > 2) {
+                        this.checked = false;
+                    }
+                    enforcePirsaLimit();
+                });
+            });
+            enforcePirsaLimit();
         });
     </script>
     <?php
@@ -250,6 +281,7 @@ function __display_family_list($data)
     util_show_data_table($records, [
         '__show_attends_checkbox' => 'Attends?',
         '__show_chair_checkbox' => 'Chair?',
+        '__show_pirsa_checkbox' => 'Pirsa?',
         'full_name' => 'Name',
     ]);
 }
@@ -280,4 +312,14 @@ function __show_chair_checkbox($row, $index)
 	</div>";
 
     //return "<input class='form-check-input' type='checkbox' name='chair_preference_for_$itsid' value='Y' " . ($chair_preference == 'Y' ? 'checked' : '') . ">";
+}
+
+function __show_pirsa_checkbox($row, $index)
+{
+    $itsid = $row->its_id;
+    $pirsa_preference = $row->pirsa_preference ?? '';
+
+    return "<div class='form-check'>
+        <input class='form-check-input' type='checkbox' name='pirsa_preference_for_$itsid' value='Y' " . ($pirsa_preference == 'Y' ? 'checked' : '') . ">
+    </div>";
 }

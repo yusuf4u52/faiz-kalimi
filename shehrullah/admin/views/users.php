@@ -115,7 +115,7 @@ function show_user_list()
                     <a href="<?= $url ?>/users/0" class="btn btn-light mb-3">Add New</a>
                 </div>
             </div>
-            <?= __display_user_list([$user_data]) ?>
+            <?php __display_user_list([$user_data]) ?>
         </div>
     </div>
     <?php

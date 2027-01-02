@@ -63,7 +63,7 @@ function __display_table($records, $registration_summary)
     <div class="table-responsive">
         <table class="table table-bordered">
             <thead>
-                <?= util_table_header_row($colLabels) ?>
+                <?php util_table_header_row($colLabels) ?>
             </thead>
             <tbody>
                 <?php util_table_data_rows($records, $colKeys);

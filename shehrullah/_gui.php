@@ -71,7 +71,7 @@ function util_show_data_table(array $records, array $cols)
     <div class="table-responsive">
         <table class="table table-bordered" width="100%">
             <thead>
-                <?= util_table_header_row($colLabels) ?>
+                <?php util_table_header_row($colLabels) ?>
             </thead>
             <tbody>
                 <?php util_table_data_rows($records, $colKeys) ?>

@@ -51,14 +51,13 @@ function __handle_post() {
         $zabihat_count = $_POST['zabihat_count'];
         $fateha_count = $_POST['fateha_count'];
         $khajoor_count = $_POST['khajoor_count'];
-        $pirsa_count = $_POST['pirsa_count'];
+        $pirsa_count = $takhmeen_data->pirsa_count ?? 0;
         $chair_count = $_POST['chair_count'];
         
         $takhmeen = $niyaz_hub + ($iftar_count * $hub_data->iftar)
             + ($zabihat_count * $hub_data->zabihat)
             + ($fateha_count * $hub_data->fateha)
             + ($khajoor_count * $hub_data->khajoor)
-            + ($pirsa_count * $hub_data->pirsu)
             + ($chair_count * $hub_data->chair);
         
         // Check if can decrease takhmeen when receipts exist
@@ -228,13 +227,10 @@ function content_display()
                                 <i class="bi bi-circle-fill me-1"></i>Pirsa
                             </label>
                             <div class="col-4">
-                                <select class="form-select form-select-sm" name="pirsa_count" id="pirsa_count">
-                                    <?= getCountDropdown(0, 5, $takhmeen_data->pirsa_count ?? 0) ?>
-                                </select>
+                                <input type="text" readonly class="form-control-plaintext form-control-sm" id="pirsa_count" value="<?= $takhmeen_data->pirsa_count ?? 0 ?>">
                             </div>
                             <div class="col-4">
-                                <small class="text-muted d-block small">Rate: Rs. <?= $hub_data->pirsu ?></small>
-                                <small class="text-info fw-semibold small" id="pirsa_total">Total: Rs. 0</small>
+                                <small class="text-muted d-block small">Count from form</small>
                             </div>
                         </div>
                         
@@ -320,7 +316,6 @@ function content_display()
             zabihat: <?= $hub_data->zabihat ?>,
             fateha: <?= $hub_data->fateha ?>,
             khajoor: <?= $hub_data->khajoor ?>,
-            pirsu: <?= $hub_data->pirsu ?>,
             chair: <?= $hub_data->chair ?>
         };
         
@@ -339,24 +334,21 @@ function content_display()
             var zabihat_count = Number($('#zabihat_count').val()) || 0;
             var fateha_count = Number($('#fateha_count').val()) || 0;
             var khajoor_count = Number($('#khajoor_count').val()) || 0;
-            var pirsa_count = Number($('#pirsa_count').val()) || 0;
             var chair_count = Number($('#chair_count').val()) || 0;
             
             var iftar_hub = iftar_count * rates.iftar;
             var zabihat_hub = zabihat_count * rates.zabihat;
             var fateha_hub = fateha_count * rates.fateha;
             var khajoor_hub = khajoor_count * rates.khajoor;
-            var pirsa_hub = pirsa_count * rates.pirsu;
             var chair_hub = chair_count * rates.chair;
 
-            var takhmeen = niyaz_hub + iftar_hub + zabihat_hub + fateha_hub + khajoor_hub + pirsa_hub + chair_hub;
+            var takhmeen = niyaz_hub + iftar_hub + zabihat_hub + fateha_hub + khajoor_hub + chair_hub;
 
             // Update individual totals
             updateItemTotal('iftar', iftar_count, rates.iftar);
             updateItemTotal('zabihat', zabihat_count, rates.zabihat);
             updateItemTotal('fateha', fateha_count, rates.fateha);
             updateItemTotal('khajoor', khajoor_count, rates.khajoor);
-            updateItemTotal('pirsa', pirsa_count, rates.pirsu);
             updateItemTotal('chair', chair_count, rates.chair);
             
             // Update final takhmeen
@@ -390,7 +382,7 @@ function content_display()
             on_change_dropdown();
             
             // Update on any change
-            $('#niyaz_hub, #iftar_count, #zabihat_count, #fateha_count, #khajoor_count, #pirsa_count, #chair_count').on("change paste keyup", function () {
+            $('#niyaz_hub, #iftar_count, #zabihat_count, #fateha_count, #khajoor_count, #chair_count').on("change paste keyup", function () {
                 on_change_dropdown();
             });
             
