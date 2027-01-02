@@ -9,7 +9,8 @@
  * session (so a copied link cannot be used in another browser), and enforces
  * the prescribed form opening datetime (IST) set in Shehrullah admin. Sabeel
  * numbers in the admin early-access list may enter before that opening time,
- * but still require a valid pass/session.
+ * but still require a valid pass/session. Households in restricted sectors
+ * (Hatimi Hills Phase 1 / Phase 2) are never allowed to fill the form.
  */
 
 require_once __DIR__ . '/../jamaat/src/ShehrullahAccess.php';
@@ -26,23 +27,22 @@ function shehrullah_config(): array
     return $config;
 }
 
-function shehrullah_form_not_open(): void
-{
+function shehrullah_render_form_denied(
+    string $title,
+    string $heading,
+    string $icon,
+    string $detailHtml,
+    string $note
+): void {
     unset($_SESSION['shehrullah_access']);
     http_response_code(403);
-
-    $label = ShehrullahAccess::formStartsAtLabel();
-    $detail = $label !== null
-        ? 'The Sherullah form opens at <strong>' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</strong>.'
-        : 'The form opening time has not been configured yet.';
-
     ?>
     <!DOCTYPE html>
     <html lang="en">
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Sherullah Form Not Open Yet</title>
+        <title><?= htmlspecialchars($title, ENT_QUOTES, 'UTF-8') ?></title>
         <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css">
     </head>
@@ -52,10 +52,10 @@ function shehrullah_form_not_open(): void
                 <div class="col-12 col-md-8 col-lg-6">
                     <div class="card shadow-sm">
                         <div class="card-body p-4 p-md-5 text-center">
-                            <div class="display-6 mb-3" aria-hidden="true"><i class="bi bi-clock"></i></div>
-                            <h1 class="h4 mb-3">Sherullah Form Not Open Yet</h1>
-                            <p class="text-body-secondary"><?= $detail ?></p>
-                            <p class="small text-body-secondary mb-0">Please try again after the scheduled time.</p>
+                            <div class="display-6 mb-3" aria-hidden="true"><i class="bi <?= htmlspecialchars($icon, ENT_QUOTES, 'UTF-8') ?>"></i></div>
+                            <h1 class="h4 mb-3"><?= htmlspecialchars($heading, ENT_QUOTES, 'UTF-8') ?></h1>
+                            <p class="text-body-secondary"><?= $detailHtml ?></p>
+                            <p class="small text-body-secondary mb-0"><?= htmlspecialchars($note, ENT_QUOTES, 'UTF-8') ?></p>
                             <a class="btn btn-outline-secondary mt-4" href="/jamaat/index.php">Back to Sabeel Statement</a>
                         </div>
                     </div>
@@ -66,6 +66,47 @@ function shehrullah_form_not_open(): void
     </html>
     <?php
     exit;
+}
+
+function shehrullah_form_not_open(): void
+{
+    $label = ShehrullahAccess::formStartsAtLabel();
+    $detail = $label !== null
+        ? 'The Sherullah form opens at <strong>' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</strong>.'
+        : 'The form opening time has not been configured yet.';
+
+    shehrullah_render_form_denied(
+        'Sherullah Form Not Open Yet',
+        'Sherullah Form Not Open Yet',
+        'bi-clock',
+        $detail,
+        'Please try again after the scheduled time.'
+    );
+}
+
+function shehrullah_form_restricted(): void
+{
+    $detail = 'This Sabeel belongs to Hatimi Hills Phase 1 or Phase 2 (Sector 7 / 13) '
+        . 'and cannot fill the Sherullah form.';
+
+    shehrullah_render_form_denied(
+        'Sherullah Form Not Available',
+        'Sherullah Form Not Available',
+        'bi-shield-lock',
+        htmlspecialchars($detail, ENT_QUOTES, 'UTF-8'),
+        'Please contact the Jamaat office if you believe this is incorrect.'
+    );
+}
+
+function shehrullah_form_unavailable(): void
+{
+    shehrullah_render_form_denied(
+        'Sherullah Form Temporarily Unavailable',
+        'Sherullah Form Temporarily Unavailable',
+        'bi-exclamation-triangle',
+        'We could not verify whether this Sabeel may use the Sherullah form.',
+        'Please try again later or contact the Jamaat office.'
+    );
 }
 
 function shehrullah_deny_access(): void
@@ -95,6 +136,28 @@ function shehrullah_valid_grant(string $sessionKey, ?string $sabeel = null): boo
 }
 
 /**
+ * Enforces the Sabeel-specific part of the form policy: restricted household
+ * sectors and the opening datetime / early-access allowlist.
+ */
+function shehrullah_assert_form_access(string $sabeel): void
+{
+    switch (ShehrullahAccess::formAccessState($sabeel)) {
+        case 'allowed':
+            return;
+        case 'restricted_sector':
+            shehrullah_form_restricted();
+            break;
+        case 'unavailable':
+            shehrullah_form_unavailable();
+            break;
+        default:
+            shehrullah_form_not_open();
+            break;
+    }
+    exit;
+}
+
+/**
  * Runs before any Shehrullah view is routed. A valid ?t= pass is exchanged for
  * a session grant and redirected straight to the form, keeping the pass out of
  * the address bar and browser history. Print passes are separate: they only
@@ -107,9 +170,7 @@ function shehrullah_enforce_access(): void
     if ($token !== '') {
         $sabeel = ShehrullahAccess::verifyPass($config, $token, session_id());
         if ($sabeel !== null) {
-            if (!ShehrullahAccess::canAccessForm($sabeel)) {
-                shehrullah_form_not_open();
-            }
+            shehrullah_assert_form_access($sabeel);
             $_SESSION['shehrullah_access'] = ShehrullahAccess::newSessionGrant($sabeel);
             header('Location: /shehrullah/input-attendees/' . base64_encode($sabeel));
             exit;
@@ -139,10 +200,8 @@ function shehrullah_enforce_access(): void
         && ctype_digit((string) ($access['sabeel'] ?? ''))
         && (int) ($access['expires'] ?? 0) > time()
     ) {
-        if (ShehrullahAccess::canAccessForm((string) $access['sabeel'])) {
-            return;
-        }
-        shehrullah_form_not_open();
+        shehrullah_assert_form_access((string) $access['sabeel']);
+        return;
     }
 
     if (!ShehrullahAccess::isFormOpen()) {
@@ -166,9 +225,7 @@ function shehrullah_assert_sabeel_allowed(string $sabeel): void
         shehrullah_deny_access();
     }
 
-    if (!ShehrullahAccess::canAccessForm($sabeel)) {
-        shehrullah_form_not_open();
-    }
+    shehrullah_assert_form_access($sabeel);
 }
 
 /**

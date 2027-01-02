@@ -591,16 +591,27 @@ if ($selectedSabeel !== null) {
 
 // Cleared dues or an active yearly exception qualify for a short-lived,
 // session-bound signed pass. Shehrullah itself enforces the scheduled opening
-// time and responds with an error if the form is accessed too early.
+// time, restricted household sectors, and responds with an error if the form
+// is accessed too early or not available.
 $shehrullahFormUrl = null;
 $shehrullahHoldReason = 'The Sherullah form becomes available once all dues are clear.';
+$shehrullahSectorRestriction = $selectedSabeel !== null
+    ? ShehrullahAccess::isRestrictedSabeel($selectedSabeel)
+    : false;
+$shehrullahSectorBlocked = $shehrullahSectorRestriction === true;
+$shehrullahSectorCheckFailed = $selectedSabeel !== null && $shehrullahSectorRestriction === null;
+if ($shehrullahSectorBlocked) {
+    $shehrullahHoldReason = 'The Sherullah form is not available for Hatimi Hills Phase 1 / Phase 2 (Sector 7 / 13) households.';
+} elseif ($shehrullahSectorCheckFailed) {
+    $shehrullahHoldReason = 'The Sherullah form is temporarily unavailable.';
+}
 $totalDue = $viewedReport !== null && $selectedSabeel !== null
     ? SabeelReportRenderer::totalDue($viewedReport)
     : null;
 $hasException = false;
 $exceptionYear = null;
 $showGrant = false;
-if ($totalDue !== null && ($totalDue > 0.0 || $canGrantException)) {
+if (!$shehrullahSectorBlocked && !$shehrullahSectorCheckFailed && $totalDue !== null && ($totalDue > 0.0 || $canGrantException)) {
     $exceptionFailure = 'Could not connect to the Jamaat database.';
     try {
         // A slow JamaatOnline report can outlast MySQL's idle timeout.
@@ -668,7 +679,7 @@ if ($totalDue !== null && ($totalDue > 0.0 || $canGrantException)) {
 } elseif ($grantRequested && $errorMessage === null) {
     $errorMessage = 'No exception was granted. A statement with outstanding dues is required.';
 }
-if ($totalDue !== null && ($totalDue <= 0.0 || $hasException)) {
+if ($shehrullahSectorRestriction === false && $totalDue !== null && ($totalDue <= 0.0 || $hasException)) {
     $pass = ShehrullahAccess::makePass($config, $selectedSabeel, session_id());
     if ($pass !== null) {
         $shehrullahFormUrl = '/shehrullah/index.php?t=' . rawurlencode($pass);

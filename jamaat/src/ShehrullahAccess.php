@@ -10,19 +10,25 @@ namespace JamaatReport;
  *
  * jamaat only checks that the statement shows all dues paid up, then hands the
  * member a short-lived, session-bound HMAC pass. Shehrullah itself enforces
- * the prescribed opening datetime configured in Shehrullah admin (IST) and
- * responds with an error if the form is accessed too early.
+ * the prescribed opening datetime configured in Shehrullah admin (IST),
+ * restricted household sectors, and responds with an error if the form is
+ * accessed too early or not available.
  */
 final class ShehrullahAccess
 {
     private const TIMEZONE = 'Asia/Kolkata';
     private const PASS_TTL_SECONDS = 30 * 60;
     private const SESSION_GRANT_SECONDS = 3 * 60 * 60;
+    /** @var list<string> */
+    private const RESTRICTED_SECTORS = ['7', '13'];
 
     private static bool $dbChecked = false;
+    private static ?\PDO $db = null;
     private static ?int $dbStartsAt = null;
     /** @var list<string> */
     private static array $dbEarlyAccessSabeels = [];
+    /** @var array<string, bool> */
+    private static array $sectorRestrictionCache = [];
 
     /** @param array<string, mixed> $config */
     public static function secret(array $config): ?string
@@ -114,6 +120,7 @@ final class ShehrullahAccess
                 defined('DB_PASS') ? DB_PASS : ''
             );
             $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+            self::$db = $pdo;
             try {
                 $stmt = $pdo->query(
                     'SELECT form_starts_at, early_access_sabeels FROM kl_shehrullah_config '
@@ -137,8 +144,50 @@ final class ShehrullahAccess
             }
         } catch (\Throwable $e) {
             error_log('[ShehrullahAccess] Could not read Shehrullah config: ' . $e->getMessage());
+            self::$db = null;
             self::$dbStartsAt = null;
             self::$dbEarlyAccessSabeels = [];
+        }
+    }
+
+    /**
+     * Whether the household sector for a Sabeel is restricted (Hatimi Hills
+     * Phase 1 / Phase 2). Returns null when the sector lookup fails, so callers
+     * can fail closed instead of silently allowing access.
+     */
+    public static function isRestrictedSabeel(string $sabeel): ?bool
+    {
+        $sabeel = trim($sabeel);
+        if ($sabeel === '' || !ctype_digit($sabeel)) {
+            return false;
+        }
+        if (array_key_exists($sabeel, self::$sectorRestrictionCache)) {
+            return self::$sectorRestrictionCache[$sabeel];
+        }
+
+        self::loadDbConfig();
+        if (self::$db === null) {
+            return null;
+        }
+
+        try {
+            $stmt = self::$db->prepare(
+                "SELECT TRIM(sector) FROM jamaat_members
+                 WHERE sabeel_no = ? AND member_type = 'HOF'
+                 ORDER BY its_no = hof_its DESC
+                 LIMIT 1"
+            );
+            $stmt->execute([$sabeel]);
+            $sector = $stmt->fetchColumn();
+            $restricted = $sector !== false
+                && in_array(trim((string) $sector), self::RESTRICTED_SECTORS, true);
+            self::$sectorRestrictionCache[$sabeel] = $restricted;
+
+            return $restricted;
+        } catch (\Throwable $e) {
+            error_log('[ShehrullahAccess] Could not read sector for Sabeel: ' . $e->getMessage());
+
+            return null;
         }
     }
 
@@ -168,16 +217,36 @@ final class ShehrullahAccess
 
     /**
      * Whether the form may be accessed at this time for the given Sabeel.
-     * The allowlist only bypasses the opening datetime; pass, session and
-     * Sabeel-ownership checks are still required by the caller.
+     * A restricted sector always wins. The allowlist only bypasses the opening
+     * datetime; pass, session and Sabeel-ownership checks are still required
+     * by the caller.
+     *
+     * @return 'allowed'|'restricted_sector'|'not_open'|'unavailable'
      */
-    public static function canAccessForm(?string $sabeel = null, ?int $now = null): bool
+    public static function formAccessState(?string $sabeel = null, ?int $now = null): string
     {
-        if (self::isFormOpen($now)) {
-            return true;
+        if ($sabeel !== null) {
+            $restricted = self::isRestrictedSabeel($sabeel);
+            if ($restricted === true) {
+                return 'restricted_sector';
+            }
+            if ($restricted === null) {
+                return 'unavailable';
+            }
         }
 
-        return $sabeel !== null && self::isEarlyAccessSabeel($sabeel);
+        if (self::isFormOpen($now)) {
+            return 'allowed';
+        }
+
+        return $sabeel !== null && self::isEarlyAccessSabeel($sabeel)
+            ? 'allowed'
+            : 'not_open';
+    }
+
+    public static function canAccessForm(?string $sabeel = null, ?int $now = null): bool
+    {
+        return self::formAccessState($sabeel, $now) === 'allowed';
     }
 
     public static function formStartsAtLabel(): ?string

@@ -12,13 +12,9 @@ function initial_processing()
 
     $sabeel_data = get_thaalilist_data($sabeel);
     if (is_null($sabeel_data)) {
-        do_redirect_with_message('/input-sabeel', 'No records found for input ' . $sabeel . '. Enter correct sabeel number or HOF ITS.');
+        do_redirect_with_message('/jamaat/index.php', 'No records found for Sabeel ' . $sabeel . '.');
     }
 
-    if( $sabeel_data->sector == 7 || $sabeel_data->sector == 13 ) {
-        do_redirect_with_message('/input-sabeel', 'Error: Belongs to Hatimi Hills Markaz.');
-    }
-        
     setAppData('sabeel_data', $sabeel_data);
 
     $hof_id = $sabeel_data->ITS_No;    
@@ -34,7 +30,7 @@ function initial_processing()
 
     $attendees_data = get_attendees_data_for($hof_id, $hijri_year, false);
     if (is_null($attendees_data)) {
-        do_redirect_with_message('/input-sabeel', 'Error: Seems your ITS (' . $hof_id . ') belong to other mohalla. Please contact jamaat office.');
+        do_redirect_with_message('/jamaat/index.php', 'Error: Seems your ITS (' . $hof_id . ') belong to other mohalla. Please contact jamaat office.');
     }
 
     setAppData('attendees_data', $attendees_data);
