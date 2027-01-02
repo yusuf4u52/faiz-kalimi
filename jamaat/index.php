@@ -686,9 +686,6 @@ if ($shehrullahSectorRestriction === false && $totalDue !== null) {
         $uncovered = array_diff_key($outstanding, $pending);
         $covered = $hasException && !$uncovered && $errorMessage === null;
         $showGrant = $canGrantException && $totalDue > 0 && $uncovered && $errorMessage === null;
-        if ($uncovered && $canGrantException) {
-            $shehrullahHoldReason = 'Clear all Jamaat dues to fill the Sherullah form.';
-        }
         if ($revokeRequested) {
             if (!$hasException || ($_POST['year'] ?? null) !== (string) $exceptionYear
                 || ($_POST['exception_id'] ?? null) !== (string) $activeException['id']) {
@@ -712,9 +709,9 @@ if ($shehrullahSectorRestriction === false && $totalDue !== null) {
     } catch (Throwable $e) {
         error_log('[jamaat] Exception lookup or update failed: ' . $e->getMessage());
         $showGrant = false;
-        $errorMessage ??= $canGrantException
-            ? $exceptionFailure . ($e instanceof PDOException ? ' SQLSTATE ' . $e->getCode() : '')
-            : 'Shehrullah exception status is unavailable. Please contact the Jamaat office.';
+        if ($canGrantException) {
+            $errorMessage ??= $exceptionFailure . ($e instanceof PDOException ? ' SQLSTATE ' . $e->getCode() : '');
+        }
     }
 } elseif ($grantRequested && $errorMessage === null) {
     $errorMessage = 'No exception was granted. A statement with outstanding dues is required.';
@@ -784,10 +781,10 @@ jamaat_render_head(
 <?php jamaat_topbar($loggedInEmail, $isAdmin, $canGrantException); ?>
 
 <main class="jamaat-main container py-4 py-md-5">
-    <?php if (($_GET['shehrullah'] ?? '') === 'blocked'): ?>
+    <?php if (($_GET['shehrullah'] ?? '') === 'blocked' && $shehrullahFormUrl !== null): ?>
         <div class="alert alert-info" role="alert">
             <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
-            Please open your Sabeel statement here and use the <strong>Fill Sherullah Form</strong> button once all dues are paid or covered by approvals. Direct links to the Shehrullah form are not available.
+            Please use the <strong>Fill Sherullah Form</strong> button on your Sabeel statement.
         </div>
     <?php endif; ?>
     <?php if ($lookupError !== null): ?>
@@ -865,7 +862,7 @@ jamaat_render_head(
                         </button>
                     </form>
                     <?php if ($shehrullahFormUrl !== null): ?>
-                        <a class="btn btn-jamaat-outline" href="<?= e($shehrullahFormUrl) ?>">
+                        <a target="_blank" class="btn btn-jamaat-outline" href="<?= e($shehrullahFormUrl) ?>">
                             <i class="bi bi-form-check me-1" aria-hidden="true"></i>Fill Sherullah Form
                         </a>
                     <?php else: ?>
@@ -874,7 +871,7 @@ jamaat_render_head(
                         </button>
                     <?php endif; ?>
                     <?php if ($shehrullahPrintUrl !== null): ?>
-                        <a class="btn btn-jamaat-outline" href="<?= e($shehrullahPrintUrl) ?>" title="Form No. <?= e((string) $shehrullahFormNo) ?>">
+                        <a target="_blank" class="btn btn-jamaat-outline" href="<?= e($shehrullahPrintUrl) ?>" title="Form No. <?= e((string) $shehrullahFormNo) ?>">
                             <i class="bi bi-printer me-1" aria-hidden="true"></i>Print Sherullah Form
                             <span class="small opacity-75">(<?= e((string) $shehrullahFormNo) ?>)</span>
                         </a>
@@ -891,7 +888,7 @@ jamaat_render_head(
                     <?php endif; ?>
                 </div>
                 <?php if ($hasException): ?>
-                    <?php if ($covered && $totalDue > 0): ?>
+                    <?php if ($canGrantException && $covered && $totalDue > 0): ?>
                         <p class="mt-2 mb-0 fw-semibold" style="color:var(--jamaat-primary)">All outstanding categories are covered for <?= $exceptionYear ?> AH. Dues remain payable.</p>
                     <?php endif; ?>
                     <?php if ($canGrantException): ?>
