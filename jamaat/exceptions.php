@@ -91,9 +91,11 @@ try {
     $page = min($pages, $page);
     $offset = ($page - 1) * $size;
     // Page whole households by earliest pending commitment, then load all matching details.
-    $groups = $db->prepare("SELECT x.sabeel_no, x.year, MIN(CASE WHEN $pending THEN d.commitment_date END) next_due"
+    $groups = $db->prepare("SELECT x.sabeel_no, x.year"
         . $where . " GROUP BY x.sabeel_no, x.year
-        ORDER BY next_due IS NULL, next_due, MAX(x.id) DESC LIMIT $size OFFSET $offset");
+        ORDER BY MIN(CASE WHEN $pending THEN 0 ELSE 1 END),
+                 MIN(CASE WHEN $pending THEN d.commitment_date END),
+                 MAX(x.id) DESC LIMIT $size OFFSET $offset");
     $groups->execute($params);
     $cards = [];
     $pairs = [];
