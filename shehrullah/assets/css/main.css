@@ -201,6 +201,13 @@ table.table thead > tr > th {
   border-color: #95918D;
 }
 
+.form-check-input {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-width: 1.5px;
+  cursor: pointer;
+}
+
 .form-control:focus,
 .form-select:focus,
 .form-check-input:focus {
@@ -208,9 +215,19 @@ table.table thead > tr > th {
   box-shadow: none;
 }
 
+.form-check-input:focus-visible {
+  border-color: #B36B10;
+  box-shadow: 0 0 0 0.25rem rgba(179, 107, 16, 0.35);
+}
+
 .form-check-input:checked {
-  background-color: #95918D;
-  border-color: #95918D;
+  background-color: #B36B10;
+  border-color: #B36B10;
+}
+
+.form-check-input:disabled,
+.form-check-input:disabled ~ .form-check-label {
+  cursor: not-allowed;
 }
 
 .page-link {
