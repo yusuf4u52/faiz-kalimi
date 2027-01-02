@@ -196,6 +196,37 @@ h1, h2, h3, h4 { font-family: "Alice", Georgia, "Times New Roman", serif; }
     opacity: .6;
 }
 
+.jamaat-actions {
+    display: grid;
+    gap: .5rem;
+}
+
+.jamaat-actions form,
+.jamaat-actions .btn {
+    width: 100%;
+}
+
+.jamaat-actions .btn {
+    min-height: 44px;
+}
+
+@media (min-width: 576px) {
+    .jamaat-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+    }
+
+    .jamaat-actions form,
+    .jamaat-actions .btn {
+        width: auto;
+    }
+
+    .jamaat-actions .btn {
+        min-height: auto;
+    }
+}
+
 .jamaat-topbar {
     background: linear-gradient(135deg, var(--jamaat-primary-2), var(--jamaat-primary) 55%, var(--jamaat-primary-dark));
     border-bottom: 4px solid var(--jamaat-accent);
@@ -595,6 +626,7 @@ if ($selectedSabeel !== null) {
 // is accessed too early or not available.
 $shehrullahFormUrl = null;
 $shehrullahHoldReason = 'The Sherullah form becomes available once all dues are clear.';
+$shehrullahHoldAlert = 'warning';
 $shehrullahSectorRestriction = $selectedSabeel !== null
     ? ShehrullahAccess::isRestrictedSabeel($selectedSabeel)
     : false;
@@ -604,6 +636,7 @@ if ($shehrullahSectorBlocked) {
     $shehrullahHoldReason = 'The Sherullah form is not available for Hatimi Hills Phase 1 / Phase 2 (Sector 7 / 13) households.';
 } elseif ($shehrullahSectorCheckFailed) {
     $shehrullahHoldReason = 'The Sherullah form is temporarily unavailable.';
+    $shehrullahHoldAlert = 'danger';
 }
 $totalDue = $viewedReport !== null && $selectedSabeel !== null
     ? SabeelReportRenderer::totalDue($viewedReport)
@@ -686,6 +719,7 @@ if ($shehrullahSectorRestriction === false && $totalDue !== null && ($totalDue <
     } else {
         error_log('[jamaat/index.php] Shehrullah token secret is not configured.');
         $shehrullahHoldReason = 'The Sherullah form is temporarily unavailable.';
+        $shehrullahHoldAlert = 'danger';
     }
 }
 
@@ -805,8 +839,15 @@ jamaat_render_head(
                     </div>
                 </div>
 
-                <div class="d-flex flex-wrap gap-2">
-                    <form method="post" id="refreshForm" class="d-inline">
+                <?php if ($shehrullahFormUrl === null): ?>
+                    <div class="alert alert-<?= e($shehrullahHoldAlert) ?> d-flex align-items-start gap-2 mb-3" role="status" id="shehrullahHoldReason">
+                        <i class="bi <?= $shehrullahHoldAlert === 'danger' ? 'bi-exclamation-octagon-fill' : 'bi-exclamation-triangle-fill' ?> flex-shrink-0 mt-1" aria-hidden="true"></i>
+                        <div class="text-break"><?= e($shehrullahHoldReason) ?></div>
+                    </div>
+                <?php endif; ?>
+
+                <div class="jamaat-actions">
+                    <form method="post" id="refreshForm">
                         <input type="hidden" name="action" value="refresh">
                         <input type="hidden" name="sabeel_no" value="<?= e($selectedSabeel) ?>">
                         <input type="hidden" name="csrf_token" value="<?= e($csrfToken) ?>">
@@ -821,11 +862,9 @@ jamaat_render_head(
                             <i class="bi bi-form-check me-1" aria-hidden="true"></i>Fill Sherullah Form
                         </a>
                     <?php else: ?>
-                        <span class="d-inline" title="<?= e($shehrullahHoldReason) ?>">
-                            <button type="button" class="btn btn-jamaat-outline" disabled aria-disabled="true">
-                                <i class="bi bi-form-check me-1" aria-hidden="true"></i>Fill Sherullah Form
-                            </button>
-                        </span>
+                        <button type="button" class="btn btn-jamaat-outline" disabled aria-disabled="true" aria-describedby="shehrullahHoldReason">
+                            <i class="bi bi-form-check me-1" aria-hidden="true"></i>Fill Sherullah Form
+                        </button>
                     <?php endif; ?>
                     <?php if ($shehrullahPrintUrl !== null): ?>
                         <a class="btn btn-jamaat-outline" href="<?= e($shehrullahPrintUrl) ?>" title="Form No. <?= e((string) $shehrullahFormNo) ?>">
@@ -887,9 +926,6 @@ jamaat_render_head(
                     </dialog>
                 <?php endif; ?>
                 <p class="small text-body-secondary mt-2 mb-0" id="refreshNote">Refreshing fetches the latest statement and can take a few minutes.</p>
-                <?php if ($shehrullahFormUrl === null): ?>
-                    <p class="small text-body-secondary mt-1 mb-0"><i class="bi bi-lock me-1" aria-hidden="true"></i><?= e($shehrullahHoldReason) ?></p>
-                <?php endif; ?>
             </div>
         </div>
 
