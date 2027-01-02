@@ -635,7 +635,7 @@ if ($selectedSabeel !== null) {
 // time, restricted household sectors, and responds with an error if the form
 // is accessed too early or not available.
 $shehrullahFormUrl = null;
-$shehrullahHoldReason = 'Each outstanding category must be paid or approved before the form becomes available.';
+$shehrullahHoldReason = 'Clear all Jamaat dues to fill the Sherullah form.';
 $shehrullahHoldAlert = 'warning';
 $shehrullahSectorRestriction = $selectedSabeel !== null
     ? ShehrullahAccess::isRestrictedSabeel($selectedSabeel)
@@ -687,7 +687,7 @@ if ($shehrullahSectorRestriction === false && $totalDue !== null) {
         $covered = $hasException && !$uncovered && $errorMessage === null;
         $showGrant = $canGrantException && $totalDue > 0 && $uncovered && $errorMessage === null;
         if ($uncovered && $canGrantException) {
-            $shehrullahHoldReason = 'Payment or approval needed for ' . implode(', ', array_intersect_key(Commitments::LABELS, $uncovered)) . '.';
+            $shehrullahHoldReason = 'Clear all Jamaat dues to fill the Sherullah form.';
         }
         if ($revokeRequested) {
             if (!$hasException || ($_POST['year'] ?? null) !== (string) $exceptionYear

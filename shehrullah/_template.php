@@ -35,7 +35,7 @@ $hijri = get_current_hijri_year() ?? 0;
     <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css" />
-    <link rel="stylesheet" href="/shehrullah/assets/css/main.css" />
+    <link rel="stylesheet" href="/shehrullah/assets/css/main.css?v=<?= filemtime(__DIR__ . '/assets/css/main.css') ?>" />
 </head>
 <body>
     <?php if ($header) { ?>
