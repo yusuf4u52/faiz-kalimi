@@ -705,7 +705,7 @@ function get_members_for($hof_id)
 {
     $query = 'SELECT its_no AS its_id, hof_its AS hof_id, its_no, hof_its, full_name, age, gender, misaq,
     sector, subsector, mohallah, shehrullah, email, mobile, whatsapp, address
-    FROM jamaat_members WHERE hof_its=? and mohallah="Other" and shehrullah="N";';
+    FROM jamaat_members WHERE hof_its=? and mohallah="Other" and shehrullah="N" ORDER BY CAST(age AS UNSIGNED) DESC;';
     $result = run_statement($query, $hof_id);
     return $result->success && $result->count > 0 ? $result->data : [];
 }
@@ -757,8 +757,9 @@ function get_attendees_data_for_nonsab($hof_id, $hijri_year, $attends = false)
     WHERE m.hof_its = ?  ';
 
     if ($attends) {
-        $query .= ' and sa.attendance_type="Y";';
+        $query .= ' and sa.attendance_type="Y"';
     }
+    $query .= ' ORDER BY CAST(m.age AS UNSIGNED) DESC;';
     
     $result = run_statement($query, $hijri_year, $hof_id);
 
@@ -783,9 +784,10 @@ function get_attendees_data_for($hof_id, $hijri_year, $attends = false)
     //and (m.mohallah = "Kalimi" OR m.shehrullah="Y") 
 
     if ($attends) {
-        $query .= ' and sa.attendance_type=?;';
+        $query .= ' and sa.attendance_type=? ORDER BY CAST(m.age AS UNSIGNED) DESC;';
         $result = run_statement($query, '', 'Y', 'N', $hijri_year, $hof_id, 'Y');
     } else {
+        $query .= ' ORDER BY CAST(m.age AS UNSIGNED) DESC;';
         $result = run_statement($query, '', 'Y', 'N', $hijri_year, $hof_id);
     }
 
