@@ -682,9 +682,10 @@ if ($shehrullahSectorRestriction === false && $totalDue !== null) {
             $pending = Commitments::pending($jamaatDb, $approvalId, $dues, isset($built) && $errorMessage === null);
             $hasException = true;
         }
-        $uncovered = array_diff_key(array_filter($dues, static fn($amount) => $amount > 0), $pending);
+        $outstanding = array_filter($dues, static fn($amount) => $amount > 0);
+        $uncovered = array_diff_key($outstanding, $pending);
         $covered = $hasException && !$uncovered && $errorMessage === null;
-        $showGrant = $canGrantException && $uncovered && $errorMessage === null;
+        $showGrant = $canGrantException && $totalDue > 0 && $uncovered && $errorMessage === null;
         if ($uncovered && $canGrantException) {
             $shehrullahHoldReason = 'Payment or approval needed for ' . implode(', ', array_intersect_key(Commitments::LABELS, $uncovered)) . '.';
         }
@@ -935,7 +936,7 @@ jamaat_render_head(
                             <h2 class="h5" id="grantTitle">Grant exception for Sabeel <?= e($selectedSabeel) ?>?</h2>
                             <p>For <?= $exceptionYear ?> AH, every outstanding category needs payment or approval.</p>
                             <input type="hidden" name="exception_id" value="<?= e($approvalId) ?>">
-                            <?php foreach (Commitments::LABELS as $key => $label): ?>
+                            <?php foreach (array_intersect_key(Commitments::LABELS, $outstanding) as $key => $label): ?>
                                 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
                                     <label class="me-auto">
                                         <input type="checkbox" class="form-check-input" data-category="<?= $key ?>" <?= isset($uncovered[$key]) ? '' : 'disabled' ?>>
