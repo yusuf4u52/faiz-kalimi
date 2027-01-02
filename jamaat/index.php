@@ -939,11 +939,18 @@ jamaat_render_head(
                             <?php foreach (array_intersect_key(Commitments::LABELS, $outstanding) as $key => $label): ?>
                                 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
                                     <label class="me-auto">
-                                        <input type="checkbox" class="form-check-input" data-category="<?= $key ?>" <?= isset($uncovered[$key]) ? '' : 'disabled' ?>>
+                                        <input type="checkbox" class="form-check-input" data-category="<?= $key ?>" <?= isset($pending[$key]) ? 'checked disabled' : '' ?>>
                                         <?= e($label) ?> · ₹<?= number_format($dues[$key], 2) ?>
                                         <?= isset($pending[$key]) ? '(approved)' : '' ?>
                                     </label>
-                                    <input type="date" class="form-control w-auto" name="dates[<?= $key ?>]" aria-label="<?= e($label) ?> commitment date" min="<?= Commitments::today() ?>" required disabled>
+                                    <?php if (isset($pending[$key])): ?>
+                                        <input type="date" class="form-control w-auto" aria-label="<?= e($label) ?> commitment date" value="<?= e($pending[$key]['commitment_date']) ?>" disabled>
+                                        <small class="w-100 text-body-secondary text-break">
+                                            Approved by <?= e($pending[$key]['granted_by']) ?> on <?= e($pending[$key]['created_at']) ?>
+                                        </small>
+                                    <?php else: ?>
+                                        <input type="date" class="form-control w-auto" name="dates[<?= $key ?>]" aria-label="<?= e($label) ?> commitment date" min="<?= Commitments::today() ?>" required disabled>
+                                    <?php endif; ?>
                                 </div>
                             <?php endforeach; ?>
                             <input type="hidden" name="action" value="grant_exception">
