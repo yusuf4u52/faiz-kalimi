@@ -105,13 +105,25 @@ function show_input_year()
                     </div>
                 </div>
                 <div class="mb-3 row">
-                    <label for="full_niyaz" class="col-4 form-label">Half Niyaz Hub</label>
+                    <label for="threeforth_niyaz" class="col-4 form-label">Three Fourths Niyaz Hub</label>
+                    <div class="col-8">
+                        <input type='text' pattern="^[0-9]{1,8}$" class='form-control' id='threeforth_niyaz' name='threeforth_niyaz' value="<?=htmlspecialchars((string)($hijri_data->threeforth_niyaz??''), ENT_QUOTES, 'UTF-8')?>" required />
+                    </div>
+                </div>
+                <div class="mb-3 row">
+                    <label for="half_niyaz" class="col-4 form-label">Half Niyaz Hub</label>
                     <div class="col-8">
                         <input type='text' pattern="^[0-9]{1,8}$" class='form-control' name='half_niyaz' value="<?=$hijri_data->half_niyaz??''?>" required />
                     </div>
                 </div>
                 <div class="mb-3 row">
-                    <label for="full_niyaz" class="col-4 form-label">Per Head Hub</label>
+                    <label for="oneforth_niyaz" class="col-4 form-label">One Fourth Niyaz Hub</label>
+                    <div class="col-8">
+                        <input type='text' pattern="^[0-9]{1,8}$" class='form-control' id='oneforth_niyaz' name='oneforth_niyaz' value="<?=htmlspecialchars((string)($hijri_data->oneforth_niyaz??''), ENT_QUOTES, 'UTF-8')?>" required />
+                    </div>
+                </div>
+                <div class="mb-3 row">
+                    <label for="per_person_niyaz" class="col-4 form-label">Per Head Hub</label>
                     <div class="col-8">
                         <input type='text' pattern="^[0-9]{1,8}$" class='form-control' name='per_person_niyaz' value="<?=$hijri_data->family_niyaz??''?>" required />
                     </div>
@@ -253,7 +265,9 @@ function _handle_add_year_data()
     $year = $_POST['year'];
     $start_eng_date = $_POST['start_eng_date'];
     $full_niyaz = $_POST['full_niyaz'];
+    $threeforth_niyaz = $_POST['threeforth_niyaz'];
     $half_niyaz = $_POST['half_niyaz'];
+    $oneforth_niyaz = $_POST['oneforth_niyaz'];
     $per_person_niyaz = $_POST['per_person_niyaz'];
     $per_kid_niyaz = $_POST['per_kid_niyaz'];
     $zero_hub_age = $_POST['zero_hub_age'];
@@ -299,7 +313,9 @@ function _handle_add_year_data()
         $year,
         $start_eng_date,
         $full_niyaz,
+        $threeforth_niyaz,
         $half_niyaz,
+        $oneforth_niyaz,
         $per_person_niyaz,
         $per_kid_niyaz,
         $zero_hub_age,

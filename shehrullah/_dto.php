@@ -93,7 +93,9 @@ function add_markaz_hub_data(
     $year,
     $start_eng_date,
     $full_niyaz,
+    $threeforth_niyaz,
     $half_niyaz,
+    $oneforth_niyaz,
     $family_niyaz,
     $per_kid_niyaz,
     $zero_hub_age,
@@ -119,30 +121,21 @@ function add_markaz_hub_data(
     // no opening time is scheduled (gate stays closed).
     // $early_access_sabeels is a normalized comma-separated list of Sabeel
     // numbers allowed in before that opening time.
-    $query = 'INSERT INTO kl_shehrullah_config (year, start_eng_date, full_niyaz, half_niyaz, family_niyaz, per_kid_niyaz,zero_hub_age, half_hub_age,sehori, iftar, zabihat, fateha, khajoor, chair, parking, form_starts_at, early_access_sabeels)
-    values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE start_eng_date=?,full_niyaz=?, half_niyaz=?, family_niyaz=?, per_kid_niyaz=?,zero_hub_age=?, half_hub_age=?,sehori=?, iftar=?, zabihat=?, fateha=?, khajoor=?, chair=?, parking=?, form_starts_at=?, early_access_sabeels=?;';
-    $result = run_statement(
-        $query,
-        $year,
+    $query = 'INSERT INTO kl_shehrullah_config (
+        year, start_eng_date, full_niyaz, threeforth_niyaz, half_niyaz, oneforth_niyaz,
+        family_niyaz, per_kid_niyaz, zero_hub_age, half_hub_age, sehori, iftar, zabihat,
+        fateha, khajoor, chair, parking, form_starts_at, early_access_sabeels
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON DUPLICATE KEY UPDATE
+        start_eng_date=?, full_niyaz=?, threeforth_niyaz=?, half_niyaz=?, oneforth_niyaz=?,
+        family_niyaz=?, per_kid_niyaz=?, zero_hub_age=?, half_hub_age=?, sehori=?, iftar=?, zabihat=?,
+        fateha=?, khajoor=?, chair=?, parking=?, form_starts_at=?, early_access_sabeels=?';
+    $settings = [
         $start_eng_date,
         $full_niyaz,
+        $threeforth_niyaz,
         $half_niyaz,
-        $family_niyaz,
-        $per_kid_niyaz,
-        $zero_hub_age,
-        $half_hub_age,
-        $sehori,
-        $iftar,
-        $zabihat,
-        $fateha,
-        $khajoor,
-        $chair,
-        $parking,
-        $form_starts_at,
-        $early_access_sabeels,
-        $start_eng_date,
-        $full_niyaz,
-        $half_niyaz,
+        $oneforth_niyaz,
         $family_niyaz,
         $per_kid_niyaz,
         $zero_hub_age,
@@ -156,7 +149,8 @@ function add_markaz_hub_data(
         $parking,
         $form_starts_at,
         $early_access_sabeels
-    );
+    ];
+    $result = run_statement($query, $year, ...$settings, ...$settings);
     return $result->success ? null : $result->message;
 }
 

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 use JamaatReport\MemberContacts;
+use JamaatReport\Commitments;
 
 if (empty($canGrantException)) {
     http_response_code(403);
@@ -11,10 +12,17 @@ if (empty($canGrantException)) {
 header('Cache-Control: private, no-store');
 $search = is_string($_GET['search'] ?? null) ? trim($_GET['search']) : '';
 $year = filter_input(INPUT_GET, 'year', FILTER_VALIDATE_INT) ?: 0;
-$status = in_array($_GET['status'] ?? '', ['active', 'revoked'], true) ? $_GET['status'] : '';
+$states = ['pending'=>'Pending', 'today'=>'Due today', 'late'=>'Overdue', 'upcoming'=>'Upcoming',
+    'cleared'=>'Cleared', 'revoked'=>'Revoked', 'legacy'=>'Needs review'];
+$value = static fn(string $key): string => is_string($_GET[$key] ?? null) ? $_GET[$key] : '';
+$status = isset($states[$value('status')]) ? $value('status') : '';
+$category = isset(Commitments::LABELS[$value('category')]) ? $value('category') : '';
+$from = $value('from');
+$to = $value('to');
 $page = max(1, filter_input(INPUT_GET, 'page', FILTER_VALIDATE_INT) ?: 1);
 $url = static fn(int $p): string => '?' . http_build_query([
-    'view' => 'exceptions', 'search' => $search, 'year' => $year ?: '', 'status' => $status, 'page' => $p,
+    'view'=>'exceptions', 'search'=>$search, 'year'=>$year ?: '', 'status'=>$status,
+    'category'=>$category, 'from'=>$from, 'to'=>$to, 'page'=>$p,
 ]);
 $notice = $_SESSION['exception_notice'] ?? null;
 unset($_SESSION['exception_notice']);
@@ -24,8 +32,17 @@ $size = 20;
 try {
     $db = MemberContacts::connection();
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        if (!is_string($_POST['csrf_token'] ?? null) || !hash_equals($csrfToken, $_POST['csrf_token'])) {
+            http_response_code(403);
+            exit('Invalid request. Reload the page.');
+        }
+        if (($_POST['action'] ?? '') === 'follow_up') {
+            Commitments::followUp($db, $_POST, $loggedInEmail);
+            $_SESSION['exception_notice'] = 'Follow-up saved.';
+            header('Location: ' . $url($page), true, 303);
+            exit;
+        }
         if (($_POST['action'] ?? '') !== 'revoke_exception'
-            || !is_string($_POST['csrf_token'] ?? null) || !hash_equals($csrfToken, $_POST['csrf_token'])
             || !is_string($_POST['id'] ?? null) || !ctype_digit($_POST['id'])
             || !is_string($_POST['year'] ?? null) || !ctype_digit($_POST['year'])
             || !is_string($_POST['sabeel_no'] ?? null)) {
@@ -35,36 +52,64 @@ try {
         $changed = jamaat_revoke($db, $loggedInEmail, $_POST['id'], $_POST['sabeel_no'], (int) $_POST['year']);
         $_SESSION['exception_notice'] = $changed
             ? 'Exception revoked for Sabeel ' . $_POST['sabeel_no'] . ' for ' . $_POST['year'] . ' AH.'
-            : 'This approval is no longer active. No changes were made.';
+            : 'The form was submitted or the approval changed. No changes were made.';
         header('Location: ' . $url($page), true, 303);
         exit;
     }
 
     $years = $db->query('SELECT DISTINCT `year` FROM kl_shehrullah_exceptions ORDER BY `year` DESC')->fetchAll(PDO::FETCH_COLUMN);
-    $where = ' FROM kl_shehrullah_exceptions WHERE 1=1';
+    $today = Commitments::today();
+    $where = " FROM kl_shehrullah_exceptions x LEFT JOIN kl_shehrullah_exception_details d ON d.exception_id=x.id WHERE 1=1";
     $params = [];
-    if ($search !== '') {
-        $where .= ' AND sabeel_no = ?';
-        $params[] = $search;
+    foreach (['x.sabeel_no ='=>$search, 'x.year ='=>$year, 'd.category ='=>$category,
+              'd.commitment_date >='=>$from, 'd.commitment_date <='=>$to] as $condition=>$val) {
+        if ($val !== '' && $val !== 0) {
+            $where .= " AND $condition ?";
+            $params[] = $val;
+        }
     }
-    if ($year) {
-        $where .= ' AND `year` = ?';
-        $params[] = $year;
-    }
+    $pending = 'x.is_active=1 AND d.id IS NOT NULL AND d.cleared_at IS NULL';
+    $criteria = [
+        'pending'=>$pending, 'today'=>"$pending AND d.commitment_date='$today'",
+        'late'=>"$pending AND d.commitment_date<'$today'", 'upcoming'=>"$pending AND d.commitment_date>'$today'",
+        'cleared'=>'d.cleared_at IS NOT NULL', 'revoked'=>'x.is_active=0 AND d.cleared_at IS NULL',
+        'legacy'=>'x.is_active=1 AND d.id IS NULL',
+    ];
     if ($status !== '') {
-        $where .= ' AND is_active = ?';
-        $params[] = (int) ($status === 'active');
+        $where .= ' AND ' . $criteria[$status];
     }
-    $count = $db->prepare('SELECT COUNT(*)' . $where);
+    $counts = ["COUNT(*) AS total", "COUNT(DISTINCT CASE WHEN $pending THEN x.sabeel_no END) AS households"];
+    foreach (['pending','today','late','cleared'] as $key) {
+        $counts[] = "COUNT(CASE WHEN {$criteria[$key]} THEN 1 END) AS $key";
+    }
+    $count = $db->prepare('SELECT ' . implode(',', $counts) . $where);
     $count->execute($params);
-    $total = (int) $count->fetchColumn();
-    $pages = max(1, (int) ceil($total / $size));
+    $summary = $count->fetch(PDO::FETCH_ASSOC);
+    $total = (int)$summary['total'];
+    $pages = max(1, (int)ceil($total / $size));
     $page = min($pages, $page);
     $offset = ($page - 1) * $size;
-    $list = $db->prepare('SELECT id, sabeel_no, `year`, granted_by, granted_at, reason, is_active, revoked_by, revoked_at'
-        . $where . " ORDER BY granted_at DESC, id DESC LIMIT $size OFFSET $offset");
+    $list = $db->prepare('SELECT ' . Commitments::SUBMITTED_SQL . ' AS submitted,
+        x.id, x.sabeel_no, x.year, x.is_active, x.revoked_by, x.revoked_at,
+        COALESCE(d.granted_by,x.granted_by) granted_by, COALESCE(d.created_at,x.granted_at) granted_at,
+        COALESCE(d.reason,x.reason) reason, d.id detail_id, d.category, d.outstanding_amount, d.commitment_date, d.cleared_at'
+        . $where . " ORDER BY CASE WHEN $pending THEN 0 ELSE 1 END, d.commitment_date, x.id DESC, d.id DESC LIMIT $size OFFSET $offset");
     $list->execute($params);
     $rows = $list->fetchAll(PDO::FETCH_ASSOC);
+    $history = [];
+    $ids = array_filter(array_column($rows, 'detail_id'));
+    if ($ids) {
+        $notes = $db->prepare('SELECT * FROM kl_shehrullah_exception_followups WHERE detail_id IN ('
+            . implode(',',array_fill(0,count($ids),'?')) . ') ORDER BY id DESC');
+        $notes->execute(array_values($ids));
+        foreach ($notes as $entry) {
+            $history[$entry['detail_id']][] = $entry;
+        }
+    }
+} catch (DomainException $ex) {
+    $_SESSION['exception_notice'] = $ex->getMessage();
+    header('Location: ' . $url($page), true, 303);
+    exit;
 } catch (Throwable $ex) {
     error_log('[jamaat] Exception management failed: ' . $ex->getMessage());
     $error = 'Could not complete the request. Reload the list to check the current status.';
@@ -97,10 +142,27 @@ jamaat_topbar($loggedInEmail, $isAdmin, $canGrantException, true);
                 <label for="status" class="form-label fw-semibold">Status</label>
                 <select class="form-select" name="status" id="status">
                     <option value="">All statuses</option>
-                    <option value="active" <?= $status === 'active' ? 'selected' : '' ?>>Active</option>
-                    <option value="revoked" <?= $status === 'revoked' ? 'selected' : '' ?>>Revoked</option>
+                    <?php foreach ($states as $key=>$label): ?>
+                        <option value="<?= $key ?>" <?= $status === $key ? 'selected' : '' ?>><?= e($label) ?></option>
+                    <?php endforeach; ?>
                 </select>
             </div>
+            <div class="col-lg-3">
+                <label class="form-label fw-semibold" for="category">Category</label>
+                <select id="category" name="category" class="form-select">
+                    <option value="">All categories</option>
+                    <?php foreach (Commitments::LABELS as $key=>$label): ?>
+                        <option value="<?= $key ?>" <?= $category === $key ? 'selected' : '' ?>><?= e($label) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="w-100 m-0"></div>
+            <?php foreach (['from'=>'Commitment from','to'=>'Through'] as $key=>$label): ?>
+                <div class="col-12 col-md-4">
+                    <label class="form-label fw-semibold" for="<?= $key ?>"><?= $label ?></label>
+                    <input type="date" class="form-control" id="<?= $key ?>" name="<?= $key ?>" value="<?= e($value($key)) ?>">
+                </div>
+            <?php endforeach; ?>
             <div class="col-auto d-flex gap-2">
                 <button class="btn btn-jamaat"><i class="bi bi-search me-1" aria-hidden="true"></i>Search</button>
                 <a class="btn btn-jamaat-outline" href="?view=exceptions">Reset</a>
@@ -108,6 +170,13 @@ jamaat_topbar($loggedInEmail, $isAdmin, $canGrantException, true);
         </div>
     </form>
     <?php if (!$error): ?>
+    <div class="row row-cols-2 row-cols-lg-5 g-2 mb-4">
+        <?php foreach (['households'=>'Active Sabeels','pending'=>'Pending','today'=>'Due today','late'=>'Overdue','cleared'=>'Cleared'] as $key=>$label): ?>
+            <div class="col"><div class="card jamaat-card p-3 h-100 <?= $key==='late' ? 'jamaat-card-accent' : '' ?>">
+                <?= $label ?><strong class="fs-3" style="color:var(--jamaat-primary-dark)"><?= (int)$summary[$key] ?></strong>
+            </div></div>
+        <?php endforeach; ?>
+    </div>
     <section class="card jamaat-card overflow-hidden">
         <div class="d-flex align-items-center justify-content-between p-3 p-md-4" style="color:var(--jamaat-primary-dark)">
             <h2 class="h5 mb-0">Exception history</h2>
@@ -121,9 +190,20 @@ jamaat_topbar($loggedInEmail, $isAdmin, $canGrantException, true);
                 <div class="row g-3 align-items-start">
                     <div class="col-lg-3">
                         <h3 class="h6 fw-bold">Sabeel <?= e($row['sabeel_no']) ?> &middot; <?= (int) $row['year'] ?> AH</h3>
-                        <span class="badge badge-soft" <?= $row['is_active'] ? '' : 'style="color:#914b17;background:#fff5ec;border-color:var(--jamaat-accent)"' ?>>
-                            <?= $row['is_active'] ? 'Active' : 'Revoked' ?>
-                        </span>
+                        <?php
+                        $open = $row['is_active'] && !$row['cleared_at'] && $row['detail_id'];
+                        $state = $row['cleared_at'] ? 'Cleared' : (!$row['is_active'] ? 'Revoked'
+                            : ($open ? Commitments::status($row['commitment_date']) : 'Needs review'));
+                        ?>
+                        <?php if ($row['detail_id']): ?>
+                            <div class="fw-semibold"><?= e(Commitments::LABELS[$row['category']] ?? $row['category']) ?></div>
+                            <div>₹<?= number_format((float)$row['outstanding_amount'], 2) ?> at approval</div>
+                            <div class="small mb-1">Due <?= e($row['commitment_date']) ?></div>
+                        <?php endif; ?>
+                        <span class="badge badge-soft" <?= in_array($state,['Overdue','Needs review','Revoked'],true) ? 'style="color:#914b17;background:#fff5ec;border-color:var(--jamaat-accent)"' : '' ?>><?= $state ?></span>
+                        <?php if ($isAdmin): ?>
+                            <div class="mt-2"><a style="color:var(--jamaat-primary-dark)" href="?sabeel_no=<?= rawurlencode($row['sabeel_no']) ?>">Open statement</a></div>
+                        <?php endif; ?>
                     </div>
                     <div class="col-lg-3">
                         <strong>Reason</strong>
@@ -135,10 +215,34 @@ jamaat_topbar($loggedInEmail, $isAdmin, $canGrantException, true);
                         <small class="text-body-secondary"><?= e($row['granted_at']) ?></small>
                     </div>
                     <div class="col-lg-3">
-                        <?php if ($row['is_active']): ?>
+                        <?php if ($row['cleared_at']): ?>
+                            <strong>Clearance detected</strong>
+                            <div><?= e($row['cleared_at']) ?></div>
+                        <?php elseif ($row['is_active']): ?>
+                            <?php if ($open): ?>
+                                <details class="mb-3">
+                                    <summary class="fw-semibold" style="color:var(--jamaat-primary)">Follow up / extend date</summary>
+                                    <form method="post" class="mt-2">
+                                        <input type="hidden" name="action" value="follow_up">
+                                        <input type="hidden" name="csrf_token" value="<?= e($csrfToken) ?>">
+                                        <input type="hidden" name="detail_id" value="<?= (int)$row['detail_id'] ?>">
+                                        <input type="hidden" name="previous" value="<?= e($row['commitment_date']) ?>">
+                                        <label class="w-100">Commitment date
+                                            <input type="date" class="form-control" name="revised" required min="<?= e($row['commitment_date']) ?>" value="<?= e($row['commitment_date']) ?>">
+                                        </label>
+                                        <label class="w-100 mt-2">Remarks
+                                            <textarea class="form-control" name="remarks" required maxlength="1000"></textarea>
+                                        </label>
+                                        <button class="btn btn-jamaat mt-2">Save follow-up</button>
+                                    </form>
+                                </details>
+                            <?php endif; ?>
                             <button class="btn btn-jamaat-revoke" type="button" aria-haspopup="dialog"
                                 data-id="<?= (int) $row['id'] ?>" data-sabeel="<?= e($row['sabeel_no']) ?>"
-                                data-year="<?= (int) $row['year'] ?>">Revoke Exception</button>
+                                data-year="<?= (int) $row['year'] ?>" <?= $row['submitted'] ? 'disabled' : '' ?>>Revoke entire exception</button>
+                            <?php if ($row['submitted']): ?>
+                                <p class="small text-body-secondary mb-0">The Shehrullah form has been submitted. This exception cannot be revoked.</p>
+                            <?php endif; ?>
                         <?php else: ?>
                             <strong>Revoked by</strong>
                             <div><?= e($row['revoked_by'] ?? 'Not recorded') ?></div>
@@ -146,6 +250,18 @@ jamaat_topbar($loggedInEmail, $isAdmin, $canGrantException, true);
                         <?php endif; ?>
                     </div>
                 </div>
+                <?php if (!empty($history[$row['detail_id']])): ?>
+                    <details class="mt-3">
+                        <summary style="color:var(--jamaat-primary-dark)">Follow-up history (<?= count($history[$row['detail_id']]) ?>)</summary>
+                        <?php foreach ($history[$row['detail_id']] as $entry): ?>
+                            <div class="mt-2 p-2 rounded" style="background:var(--jamaat-surface)">
+                                <strong><?= e($entry['recorded_by']) ?></strong> · <?= e($entry['created_at']) ?>
+                                <div><?= e($entry['previous_date']) ?><?= $entry['previous_date'] === $entry['revised_date'] ? '' : ' → ' . e($entry['revised_date']) ?></div>
+                                <?= e($entry['remarks']) ?>
+                            </div>
+                        <?php endforeach; ?>
+                    </details>
+                <?php endif; ?>
             </article>
         <?php endforeach; ?>
         <?php if ($pages > 1): ?>
@@ -160,7 +276,7 @@ jamaat_topbar($loggedInEmail, $isAdmin, $canGrantException, true);
     <dialog id="revokeDialog" class="border-0 rounded shadow p-4" aria-labelledby="revokeTitle">
         <form method="post">
             <h2 class="h5" id="revokeTitle">Revoke exception for <span></span>?</h2>
-            <p>The form button will be available only when dues are clear.</p>
+            <p>This revokes all pending categories for this Sabeel and year.</p>
             <input type="hidden" name="action" value="revoke_exception">
             <input type="hidden" name="csrf_token" value="<?= e($csrfToken) ?>">
             <input type="hidden" name="sabeel_no">

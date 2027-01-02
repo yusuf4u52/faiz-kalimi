@@ -35,6 +35,8 @@ require_once __DIR__ . '/../fmb/users/helpers.php';
 
 use JamaatReport\JamaatOnlineClient;
 use JamaatReport\MemberContacts;
+use JamaatReport\Commitments;
+require_once __DIR__ . '/src/Commitments.php';
 use JamaatReport\SabeelReportBuilder;
 use JamaatReport\SabeelReportCache;
 use JamaatReport\SabeelReportRenderer;
@@ -255,6 +257,13 @@ h1, h2, h3, h4 { font-family: "Alice", Georgia, "Times New Roman", serif; }
 
 .jamaat-empty-icon { color: var(--jamaat-accent); font-size: 2.25rem; }
 
+#grantDialog { width: min(40rem, 95vw); color: var(--jamaat-ink); }
+#grantDialog .form-check-input:checked {
+    background-color: var(--jamaat-primary);
+    border-color: var(--jamaat-primary);
+}
+#grantDialog::backdrop { background: rgba(20, 48, 48, .45); }
+
 .jamaat-footer { color: #6b7280; }
 
 body.jamaat-login .jamaat-footer { color: rgba(255, 255, 255, .7); }
@@ -320,8 +329,9 @@ function jamaat_topbar(string $loggedInEmail, bool $isAdmin, bool $canGrantExcep
 function jamaat_revoke(PDO $jamaatDb, string $loggedInEmail, string $id, string $selectedSabeel, int $exceptionYear): bool
 {
     $revoke = $jamaatDb->prepare(
-        'UPDATE kl_shehrullah_exceptions SET is_active = 0, revoked_by = ?, revoked_at = NOW()
-         WHERE id = ? AND sabeel_no = ? AND `year` = ? AND is_active = 1'
+        'UPDATE kl_shehrullah_exceptions AS x SET is_active = 0, revoked_by = ?, revoked_at = NOW()
+         WHERE x.id = ? AND x.sabeel_no = ? AND x.`year` = ? AND x.is_active = 1
+         AND NOT ' . Commitments::SUBMITTED_SQL
     );
     $revoke->execute([$loggedInEmail, $id, $selectedSabeel, $exceptionYear]);
     return $revoke->rowCount() === 1;
@@ -625,7 +635,7 @@ if ($selectedSabeel !== null) {
 // time, restricted household sectors, and responds with an error if the form
 // is accessed too early or not available.
 $shehrullahFormUrl = null;
-$shehrullahHoldReason = 'The Sherullah form becomes available once all dues are clear.';
+$shehrullahHoldReason = 'Each outstanding category must be paid or approved before the form becomes available.';
 $shehrullahHoldAlert = 'warning';
 $shehrullahSectorRestriction = $selectedSabeel !== null
     ? ShehrullahAccess::isRestrictedSabeel($selectedSabeel)
@@ -641,10 +651,10 @@ if ($shehrullahSectorBlocked) {
 $totalDue = $viewedReport !== null && $selectedSabeel !== null
     ? SabeelReportRenderer::totalDue($viewedReport)
     : null;
-$hasException = false;
+$hasException = $covered = $showGrant = false;
+$pending = [];
 $exceptionYear = null;
-$showGrant = false;
-if (!$shehrullahSectorBlocked && !$shehrullahSectorCheckFailed && $totalDue !== null && ($totalDue > 0.0 || $canGrantException)) {
+if ($shehrullahSectorRestriction === false && $totalDue !== null) {
     $exceptionFailure = 'Could not connect to the Jamaat database.';
     try {
         // A slow JamaatOnline report can outlast MySQL's idle timeout.
@@ -660,13 +670,25 @@ if (!$shehrullahSectorBlocked && !$shehrullahSectorCheckFailed && $totalDue !== 
         }
         $exceptionFailure = 'Could not read kl_shehrullah_exceptions. Check the table, columns and database permissions.';
         $lookup = $jamaatDb->prepare(
-            'SELECT id, granted_by, granted_at, reason FROM kl_shehrullah_exceptions
+            'SELECT id, granted_by, granted_at, reason, ' . Commitments::SUBMITTED_SQL . ' AS submitted
+             FROM kl_shehrullah_exceptions x
              WHERE sabeel_no = ? AND `year` = ? AND is_active = 1 LIMIT 1'
         );
         $lookup->execute([$selectedSabeel, $exceptionYear]);
         $activeException = $lookup->fetch(PDO::FETCH_ASSOC);
-        $hasException = $activeException !== false;
-        $showGrant = $canGrantException && $totalDue > 0.0 && !$hasException && $errorMessage === null;
+        $dues = SabeelReportRenderer::categoryDues($viewedReport);
+        $approvalId = (string) ($activeException['id'] ?? '');
+        if ($approvalId !== '') {
+            $pending = Commitments::pending($jamaatDb, $approvalId, $dues, isset($built) && $errorMessage === null);
+            $hasException = true;
+        }
+        $outstanding = array_filter($dues, static fn($amount) => $amount > 0);
+        $uncovered = array_diff_key($outstanding, $pending);
+        $covered = $hasException && !$uncovered && $errorMessage === null;
+        $showGrant = $canGrantException && $totalDue > 0 && $uncovered && $errorMessage === null;
+        if ($uncovered && $canGrantException) {
+            $shehrullahHoldReason = 'Payment or approval needed for ' . implode(', ', array_intersect_key(Commitments::LABELS, $uncovered)) . '.';
+        }
         if ($revokeRequested) {
             if (!$hasException || ($_POST['year'] ?? null) !== (string) $exceptionYear
                 || ($_POST['exception_id'] ?? null) !== (string) $activeException['id']) {
@@ -680,28 +702,13 @@ if (!$shehrullahSectorBlocked && !$shehrullahSectorCheckFailed && $totalDue !== 
             }
         }
         if ($grantRequested && $showGrant) {
-            $exceptionFailure = 'Could not save the exception. Check the PHP error log for the grant failure.';
-            $reason = is_string($_POST['reason'] ?? null) ? trim($_POST['reason']) : '';
-            if (($_POST['year'] ?? null) !== (string) $exceptionYear) {
-                $errorMessage = 'The Shehrullah year changed. Review the statement and try again.';
-            } elseif ($reason === '' || mb_strlen($reason, 'UTF-8') > 1000) {
-                $errorMessage = 'Enter a reason of up to 1,000 characters.';
-            } else {
-                $insert = $jamaatDb->prepare(
-                    'INSERT INTO kl_shehrullah_exceptions (sabeel_no, `year`, granted_by, reason) VALUES (?, ?, ?, ?)'
-                );
-                try {
-                    $insert->execute([$selectedSabeel, $exceptionYear, $loggedInEmail, $reason]);
-                } catch (PDOException $e) {
-                    // Another approver may have submitted the same grant concurrently.
-                    if (($e->errorInfo[1] ?? null) !== 1062) {
-                        throw $e;
-                    }
-                }
-                header('Location: ?sabeel_no=' . rawurlencode($selectedSabeel), true, 303);
-                exit;
-            }
+            $exceptionFailure = 'Could not save the commitments. Reload the statement and check the latest approvals.';
+            Commitments::grant($jamaatDb, $_POST, $loggedInEmail, $selectedSabeel, $exceptionYear, $approvalId, $uncovered);
+            header('Location: ?sabeel_no=' . rawurlencode($selectedSabeel), true, 303);
+            exit;
         }
+    } catch (DomainException $e) {
+        $errorMessage = $e->getMessage();
     } catch (Throwable $e) {
         error_log('[jamaat] Exception lookup or update failed: ' . $e->getMessage());
         $showGrant = false;
@@ -712,7 +719,7 @@ if (!$shehrullahSectorBlocked && !$shehrullahSectorCheckFailed && $totalDue !== 
 } elseif ($grantRequested && $errorMessage === null) {
     $errorMessage = 'No exception was granted. A statement with outstanding dues is required.';
 }
-if ($shehrullahSectorRestriction === false && $totalDue !== null && ($totalDue <= 0.0 || $hasException)) {
+if ($shehrullahSectorRestriction === false && $totalDue !== null && ($totalDue <= 0.0 || $covered)) {
     $pass = ShehrullahAccess::makePass($config, $selectedSabeel, session_id());
     if ($pass !== null) {
         $shehrullahFormUrl = '/shehrullah/index.php?t=' . rawurlencode($pass);
@@ -780,7 +787,7 @@ jamaat_render_head(
     <?php if (($_GET['shehrullah'] ?? '') === 'blocked'): ?>
         <div class="alert alert-info" role="alert">
             <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
-            Please open your Sabeel statement here and use the <strong>Fill Sherullah Form</strong> button once all dues are clear. Direct links to the Shehrullah form are not available.
+            Please open your Sabeel statement here and use the <strong>Fill Sherullah Form</strong> button once all dues are paid or covered by approvals. Direct links to the Shehrullah form are not available.
         </div>
     <?php endif; ?>
     <?php if ($lookupError !== null): ?>
@@ -874,7 +881,7 @@ jamaat_render_head(
                     <?php endif; ?>
                     <?php if ($showGrant): ?>
                         <button type="button" class="btn btn-jamaat" id="grantExceptionButton" aria-haspopup="dialog">
-                            <i class="bi bi-shield-check me-1" aria-hidden="true"></i>Grant Exception
+                            <i class="bi bi-shield-check me-1" aria-hidden="true"></i><?= $hasException ? 'Add commitments' : 'Grant Exception' ?>
                         </button>
                     <?php endif; ?>
                     <?php if ($reportHtml !== null): ?>
@@ -884,13 +891,27 @@ jamaat_render_head(
                     <?php endif; ?>
                 </div>
                 <?php if ($hasException): ?>
-                    <p class="text-success mt-2 mb-0" role="status">Shehrullah exception active for <?= $exceptionYear ?> AH.<?php if ($totalDue > 0): ?> Outstanding dues remain payable.<?php endif; ?></p>
+                    <?php if ($covered && $totalDue > 0): ?>
+                        <p class="mt-2 mb-0 fw-semibold" style="color:var(--jamaat-primary)">All outstanding categories are covered for <?= $exceptionYear ?> AH. Dues remain payable.</p>
+                    <?php endif; ?>
                     <?php if ($canGrantException): ?>
+                        <div class="mt-3">
+                            <a class="btn btn-sm btn-jamaat-outline" href="?view=exceptions&amp;search=<?= rawurlencode($selectedSabeel) ?>&amp;year=<?= $exceptionYear ?>">Edit dates &amp; view history</a>
+                            <?php foreach ($pending as $key => $item): ?>
+                                <div class="mt-2"><strong><?= e(Commitments::LABELS[$key] ?? $key) ?></strong>
+                                    &middot; ₹<?= number_format((float)$item['outstanding_amount'], 2) ?> at approval
+                                    &middot; <?= e($item['commitment_date']) ?> &middot; <?= Commitments::status($item['commitment_date']) ?>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
                         <div class="small mt-2 text-break">
                             Granted by <?= e($activeException['granted_by']) ?> on <?= e($activeException['granted_at']) ?>
                             <div><strong>Reason</strong> <?= e($activeException['reason'] ?: 'No reason recorded') ?></div>
                         </div>
-                        <button type="button" class="btn btn-jamaat-revoke mt-2" id="revokeExceptionButton" aria-haspopup="dialog">Revoke Exception</button>
+                        <button type="button" class="btn btn-jamaat-revoke mt-2" id="revokeExceptionButton" aria-haspopup="dialog" <?= $activeException['submitted'] ? 'disabled' : '' ?>>Revoke Exception</button>
+                        <?php if ($activeException['submitted']): ?>
+                            <p class="small text-body-secondary mb-0">The Shehrullah form has been submitted. This exception cannot be revoked.</p>
+                        <?php else: ?>
                         <dialog id="revokeDialog" class="border-0 rounded shadow p-4" aria-labelledby="revokeTitle">
                             <form method="post">
                                 <h2 class="h5" id="revokeTitle">Revoke exception for Sabeel <?= e($selectedSabeel) ?>?</h2>
@@ -906,12 +927,32 @@ jamaat_render_head(
                                 </div>
                             </form>
                         </dialog>
+                        <?php endif; ?>
                     <?php endif; ?>
-                <?php elseif ($showGrant): ?>
+                <?php endif; ?>
+                <?php if ($showGrant): ?>
                     <dialog id="grantDialog" class="border-0 rounded shadow p-4" aria-labelledby="grantTitle">
                         <form method="post">
                             <h2 class="h5" id="grantTitle">Grant exception for Sabeel <?= e($selectedSabeel) ?>?</h2>
-                            <p>This allows form access for <?= $exceptionYear ?> AH. Outstanding dues remain payable.</p>
+                            <p>For <?= $exceptionYear ?> AH, every outstanding category needs payment or approval.</p>
+                            <input type="hidden" name="exception_id" value="<?= e($approvalId) ?>">
+                            <?php foreach (array_intersect_key(Commitments::LABELS, $outstanding) as $key => $label): ?>
+                                <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                                    <label class="me-auto">
+                                        <input type="checkbox" class="form-check-input" data-category="<?= $key ?>" <?= isset($pending[$key]) ? 'checked disabled' : '' ?>>
+                                        <?= e($label) ?> · ₹<?= number_format($dues[$key], 2) ?>
+                                        <?= isset($pending[$key]) ? '(approved)' : '' ?>
+                                    </label>
+                                    <?php if (isset($pending[$key])): ?>
+                                        <input type="date" class="form-control w-auto" aria-label="<?= e($label) ?> commitment date" value="<?= e($pending[$key]['commitment_date']) ?>" disabled>
+                                        <small class="w-100 text-body-secondary text-break">
+                                            Approved by <?= e($pending[$key]['granted_by']) ?> on <?= e($pending[$key]['created_at']) ?>
+                                        </small>
+                                    <?php else: ?>
+                                        <input type="date" class="form-control w-auto" name="dates[<?= $key ?>]" aria-label="<?= e($label) ?> commitment date" min="<?= Commitments::today() ?>" required disabled>
+                                    <?php endif; ?>
+                                </div>
+                            <?php endforeach; ?>
                             <input type="hidden" name="action" value="grant_exception">
                             <input type="hidden" name="csrf_token" value="<?= e($csrfToken) ?>">
                             <input type="hidden" name="sabeel_no" value="<?= e($selectedSabeel) ?>">
@@ -950,6 +991,15 @@ jamaat_render_head(
         if (dialog) {
             document.getElementById('grantExceptionButton').onclick = function () { dialog.showModal(); };
             document.getElementById('cancelGrant').onclick = function () { dialog.close(); };
+            const boxes = Array.from(dialog.querySelectorAll('[data-category]:enabled'));
+            const confirm = dialog.querySelector('button[type="submit"]');
+            confirm.disabled = !boxes.some(box => box.checked);
+            boxes.forEach(box => {
+                box.onchange = () => {
+                    box.form.elements.namedItem('dates[' + box.dataset.category + ']').disabled = !box.checked;
+                    confirm.disabled = !boxes.some(item => item.checked);
+                };
+            });
         }
         var form = document.getElementById('refreshForm');
         if (form) {

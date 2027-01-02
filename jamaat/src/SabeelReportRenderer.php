@@ -565,6 +565,23 @@ HTML;
      *
      * @param array<string, mixed> $report
      */
+    public static function categoryDues(array $report): array
+    {
+        $r = self::clampNegativeAmounts($report);
+        $dues = [
+            'sabeel' => $r['sabeelTotalTillYearEnd'], 'fmb' => $r['faizDue'],
+            'ikram' => 0, 'niyaz' => 0, 'other' => 0, 'madresa' => $r['madresaTotal'],
+        ];
+        foreach ($r['hoobLines'] as $line) {
+            $name = strtolower($line['hoobName']);
+            $ikram = str_contains($name, 'ikram');
+            $niyaz = str_contains($name, 'niyaz') || str_contains($name, 'niaz');
+            $key = $ikram === $niyaz ? 'other' : ($ikram ? 'ikram' : 'niyaz');
+            $dues[$key] += $line['due'];
+        }
+        return $dues;
+    }
+
     public static function totalDue(array $report): float
     {
         return (float) self::clampNegativeAmounts($report)['grandTotal'];
