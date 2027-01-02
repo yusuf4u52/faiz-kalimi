@@ -351,7 +351,13 @@ function __display_niyaz_section(...$data)
             <th style='font-size: 12px'>Full Niyaz</th><td style='font-size: 12px'><i class='mdi mdi-currency-inr'></i>$markaz_data->full_niyaz</td>
         </tr>
         <tr>            
+            <th style='font-size: 12px'>3/4th Niyaz</th><td style='font-size: 12px'><i class='mdi mdi-currency-inr'></i>$markaz_data->threeforth_niyaz</td>
+        </tr>
+        <tr>            
             <th style='font-size: 12px'>Half Niyaz</th><td style='font-size: 12px'><i class='mdi mdi-currency-inr'></i>$markaz_data->half_niyaz</td>
+        </tr>
+        <tr>            
+            <th style='font-size: 12px'>1/4th Niyaz</th><td style='font-size: 12px'><i class='mdi mdi-currency-inr'></i>$markaz_data->oneforth_niyaz</td>
         </tr>
         <tr>            
             <th style='font-size: 12px'>Per Head Hub</th><td style='font-size: 12px'><i class='mdi mdi-currency-inr'></i>$markaz_data->family_niyaz</td>
